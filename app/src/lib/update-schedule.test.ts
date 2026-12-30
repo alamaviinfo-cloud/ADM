@@ -33,7 +33,7 @@ function fakeEnv() {
 }
 
 describe("automatic update checks", () => {
-  it("check 5 s after start, then every hour", () => {
+  it("check 5 s after start, then once a day", () => {
     const { env, advance } = fakeEnv();
     const at: number[] = [];
     let last = 0;
@@ -42,7 +42,7 @@ describe("automatic update checks", () => {
     expect(at).toEqual([FIRST_CHECK_MS, EVERY_MS, 2 * EVERY_MS, 3 * EVERY_MS]);
   });
 
-  it("coming back to the window checks only when the last check is 30 min old", () => {
+  it("coming back to the window checks only when the last check is half a day old", () => {
     const { env, advance, comeBack } = fakeEnv();
     let checks = 0;
     let last = 0; // the app's start
@@ -52,7 +52,7 @@ describe("automatic update checks", () => {
     advance(FIRST_CHECK_MS);
     expect(checks).toBe(1);
     advance(ON_RETURN_MS - 1);
-    comeBack(); // 1 ms short of 30 min since that check
+    comeBack(); // 1 ms short of half a day since that check
     expect(checks).toBe(1);
     advance(1);
     comeBack();

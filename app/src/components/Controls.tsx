@@ -5,6 +5,7 @@ import { Icon, type IconName } from "../design/icons";
 import { formatBytes, parseRate } from "../lib/format";
 import { t } from "../lib/i18n";
 import { openMenuAt } from "./MenuHost";
+import { SlideMark } from "./SlideMark";
 
 export function Switch({ checked, onChange, label, disabled }: { checked: boolean; onChange: (v: boolean) => void; label: string; disabled?: boolean }) {
   return (
@@ -82,6 +83,7 @@ export function Segmented<T extends string>({
 }) {
   return (
     <div className={`segmented${size ? " segmented--sm" : ""}`} role="tablist" aria-label={label} aria-disabled={disabled || undefined}>
+      <SlideMark chosen='[aria-selected="true"]' className="segmented__on" />
       {options.map((o) => (
         <button
           key={o.value}

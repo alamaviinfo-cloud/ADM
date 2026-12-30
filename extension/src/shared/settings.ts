@@ -4,7 +4,8 @@ import type { BypassKey, CaptureSettings } from './protocol';
 export const DEFAULT_EXTENSIONS = (
   '3GP 7Z AAC ACE AIF APK ARJ ASF AVI BIN BZ2 EXE GZ GZIP IMG ISO LZH M4A M4V MKV MOV MP3 MP4 MPA MPE MPEG MPG ' +
   'MSI MSU OGG OGV PDF PLJ PPS PPT QT R0* R1* RA RAR RM RMVB SEA SIT SITX TAR TIF TIFF WAV WMA WMV Z ZIP DMG DEB ' +
-  'RPM APPIMAGE FLAC OPUS WEBM ZST XZ'
+  'RPM APPIMAGE FLAC OPUS WEBM ZST XZ ' +
+  'DOC DOCX XLS XLSX CSV ODT ODS ODP RTF PPTX PPSX EPUB MOBI AZW AZW3 DJVU FB2 CBZ CBR'
 ).split(' ');
 
 export const DEFAULT_MIME_TYPES = [
@@ -46,6 +47,9 @@ export const DEFAULT_VIDEO_SITES = [
   'twitter.com',
   'tiktok.com',
   'douyin.com',
+  'iesdouyin.com',
+  'kuaishou.com',
+  'chenzhongtech.com',
   'instagram.com',
   'facebook.com',
   'fb.watch',
@@ -127,6 +131,13 @@ export interface StoredState {
    * reply. The extension's own texts follow it; unknown = the browser's language.
    */
   language?: string;
+  /** What the app answers beyond the first protocol (its `hello` reply). */
+  features?: string[];
+  /**
+   * Sites switched off in the popup, in this browser only. Apart from `excludedSites`, which
+   * follows the app: a switch in the popup mustn't cut the settings loose from it.
+   */
+  offSites?: string[];
 }
 
 export const STATE_KEY = 'prism.state';
@@ -145,5 +156,18 @@ export function normalizeState(raw: unknown): StoredState {
     settingsSource: r.settingsSource === 'local' ? 'local' : 'app',
     ...(typeof r.appVersion === 'string' ? { appVersion: r.appVersion } : {}),
     ...(typeof r.language === 'string' ? { language: r.language } : {}),
+    ...(Array.isArray(r.features) ? { features: r.features.filter((f): f is string => typeof f === 'string') } : {}),
+    ...(Array.isArray(r.offSites) ? { offSites: stringList(r.offSites, [], (s) => s.toLowerCase()) } : {}),
   };
+}
+
+/** The settings in force: the sites switched off in the popup count as excluded. */
+export function activeSettings(st: StoredState): CaptureSettings {
+  return st.offSites?.length ? { ...st.settings, excludedSites: [...st.settings.excludedSites, ...st.offSites] } : st.settings;
+}
+
+/** `offSites` with `host` switched off or on again. */
+export function withSite(offSites: string[] | undefined, host: string, on: boolean): string[] {
+  const rest = (offSites ?? []).filter((s) => s !== host);
+  return on ? rest : [...rest, host];
 }

@@ -1,17 +1,17 @@
 // End-to-end test: real Chromium (Playwright's build) + unpacked extension +
-// real prism-native-host binary + mock app.
+// real adm-native-host binary + mock app.
 //
 //   npm run build && cargo build -p prism-native-host --release && npm run e2e
 //
-// Env: PRISM_E2E_HEADED=1 to watch, PRISM_HOST_EXE=<path> to use another host binary,
-//      PRISM_E2E_BROWSERS=chromium[,chrome] registry keys to register (Windows).
+// Env: ADM_E2E_HEADED=1 to watch, ADM_HOST_EXE=<path> to use another host binary,
+//      ADM_E2E_BROWSERS=chromium[,chrome] registry keys to register (Windows).
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { mkdirSync } from 'node:fs';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { chromium } from 'playwright';
 import { startMockApp } from './mock-app.mjs';
 import { startSite } from './site.mjs';
@@ -20,18 +20,18 @@ const here = dirname(fileURLToPath(import.meta.url));
 const shots = join(here, 'artifacts');
 const extDir = resolve(here, '..', 'build', 'chromium');
 const repo = resolve(here, '..', '..');
-const EXPECTED_ID = 'mmcdeiglkbfbicdjboocmhehodogilfl';
-const hostExe =
-  process.env.PRISM_HOST_EXE ??
-  [join(repo, 'target', 'release', 'prism-native-host.exe'), join(repo, 'target', 'release', 'prism-native-host'), join(repo, 'target', 'debug', 'prism-native-host.exe'), join(repo, 'target', 'debug', 'prism-native-host')].find(existsSync);
-const headed = process.env.PRISM_E2E_HEADED === '1';
+const EXPECTED_ID = 'fdmhgkhlbjbbhkcmnjhgbmpcjdpigblm';
+const builtHost =
+  process.env.ADM_HOST_EXE ??
+  [join(repo, 'target', 'release', 'adm-native-host.exe'), join(repo, 'target', 'release', 'adm-native-host'), join(repo, 'target', 'debug', 'adm-native-host.exe'), join(repo, 'target', 'debug', 'adm-native-host')].find(existsSync);
+const headed = process.env.ADM_E2E_HEADED === '1';
 // Optional: a specific Chromium/Chrome-for-Testing executable (branded Chrome/Edge can't side-load extensions).
-const chromePath = process.env.PRISM_E2E_CHROME_PATH;
+const chromePath = process.env.ADM_E2E_CHROME_PATH;
 // Playwright's Chromium (a Chrome for Testing build) reads HKCU\Software\Chromium\NativeMessagingHosts.
-const browsers = process.env.PRISM_E2E_BROWSERS ?? 'chromium';
+const browsers = process.env.ADM_E2E_BROWSERS ?? 'chromium';
 
 if (!existsSync(join(extDir, 'manifest.json'))) throw new Error('build the extension first: npm run build');
-if (!hostExe) throw new Error('build the host first: cargo build -p prism-native-host --release');
+if (!builtHost) throw new Error('build the host first: cargo build -p prism-native-host --release');
 
 const results = [];
 const step = async (name, fn) => {
@@ -46,11 +46,37 @@ const step = async (name, fn) => {
   }
 };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+/** The source card's closed shadow root, over the debugging protocol; its buttons get real clicks. */
+async function sourceCard(page, ready) {
+  const cdp = await page.context().newCDPSession(page);
+  const attr = (n, k) => {
+    const i = (n.attributes ?? []).indexOf(k);
+    return i < 0 ? undefined : n.attributes[i + 1];
+  };
+  return until(async () => {
+    const { root } = await cdp.send('DOM.getDocument', { depth: -1, pierce: true });
+    const out = { text: '', acts: {} };
+    const walk = (n, inside) => {
+      if (n.nodeName === 'STYLE') return;
+      if (inside && n.nodeType === 3) out.text += `${n.nodeValue}\n`;
+      if (inside && attr(n, 'data-act')) out.acts[attr(n, 'data-act')] = n.nodeId;
+      for (const c of [...(n.children ?? []), ...(n.shadowRoots ?? [])]) walk(c, inside || attr(n, 'data-adm-source') !== undefined);
+    };
+    walk(root, false);
+    if (!out.text || !ready(out)) return null;
+    out.click = async (act) => {
+      const { model } = await cdp.send('DOM.getBoxModel', { nodeId: out.acts[act] });
+      const [x1, y1, , , x2, y2] = model.border;
+      await page.mouse.click((x1 + x2) / 2, (y1 + y2) / 2);
+    };
+    return out;
+  }, 5000, 'the source card');
+}
 /** A popup screenshot at the size the browser opens it: its width, as tall as its content. */
 async function popupShot(popup, path) {
-  await popup.setViewportSize({ width: 368, height: 120 });
+  await popup.setViewportSize({ width: 400, height: 120 });
   const h = await popup.evaluate(() => Math.min(600, document.documentElement.scrollHeight));
-  await popup.setViewportSize({ width: 368, height: h });
+  await popup.setViewportSize({ width: 400, height: h });
   await sleep(350); // buttons fade to a new colour scheme in .15s
   await popup.screenshot({ path });
 }
@@ -65,7 +91,7 @@ async function until(fn, timeoutMs = 5000, what = 'condition') {
 }
 
 // ---- registry backup/restore (Windows) -----------------------------------------
-const REG_KEYS = { chromium: 'HKCU\\Software\\Chromium\\NativeMessagingHosts\\dev.prism.host', chrome: 'HKCU\\Software\\Google\\Chrome\\NativeMessagingHosts\\dev.prism.host' };
+const REG_KEYS = { chromium: 'HKCU\\Software\\Chromium\\NativeMessagingHosts\\org.adm.host', chrome: 'HKCU\\Software\\Google\\Chrome\\NativeMessagingHosts\\org.adm.host' };
 function regRead(key) {
   try {
     const out = execFileSync('reg', ['query', key, '/ve'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
@@ -99,6 +125,13 @@ const tmp = mkdtempSync(join(tmpdir(), 'prism-e2e-'));
 const dataDir = join(tmp, 'data');
 const profile = join(tmp, 'profile');
 const nmDir = join(tmp, 'nm');
+// Off Windows the host registers under the home folder: a throwaway one, never the user's browsers.
+const hostEnv = { ...process.env, ADM_DATA_DIR: dataDir, ...(process.platform === 'win32' ? {} : { HOME: join(tmp, 'home'), XDG_CONFIG_HOME: join(tmp, 'home', '.config') }) };
+if (process.platform !== 'win32') mkdirSync(join(tmp, 'home'));
+// macOS holds back a program a browser starts from Downloads, Documents or the Desktop until the
+// user allows it: run a copy from the temporary folder.
+const hostExe = process.platform === 'darwin' ? join(tmp, 'adm-native-host') : builtHost;
+if (hostExe !== builtHost) copyFileSync(builtHost, hostExe);
 const dlDir = join(tmp, 'downloads');
 const backups = {};
 const parentExisted = {};
@@ -119,11 +152,20 @@ try {
   }
   const reg = execFileSync(hostExe, ['register', '--browsers', browsers, '--manifest-dir', nmDir, '--extension-id-chrome', EXPECTED_ID], {
     encoding: 'utf8',
-    env: { ...process.env, PRISM_DATA_DIR: dataDir },
+    env: hostEnv,
   });
   const regStatus = JSON.parse(reg);
   assert.ok(regStatus.every((s) => s.registered && s.pointsToThisHost), `registration failed: ${reg}`);
   console.log(`  registered host for: ${regStatus.map((s) => `${s.browser} (${s.location})`).join(', ')}`);
+
+  if (process.platform !== 'win32') {
+    // Chromium looks for the user's hosts inside its profile folder.
+    const name = 'org.adm.host.json';
+    const made = readdirSync(join(tmp, 'home'), { recursive: true }).find((f) => String(f).endsWith(name));
+    assert.ok(made, 'the host left no manifest');
+    mkdirSync(join(profile, 'NativeMessagingHosts'), { recursive: true });
+    copyFileSync(join(tmp, 'home', String(made)), join(profile, 'NativeMessagingHosts', name));
+  }
 
   const t0 = Date.now();
   context = await chromium.launchPersistentContext(profile, {
@@ -132,7 +174,7 @@ try {
     acceptDownloads: true,
     downloadsPath: dlDir,
     args: [`--disable-extensions-except=${extDir}`, `--load-extension=${extDir}`],
-    env: { ...process.env, PRISM_DATA_DIR: dataDir, PRISM_APP_PATH: join(tmp, 'no-app.exe'), PRISM_HOST_DEBUG: '1' },
+    env: { ...process.env, ADM_DATA_DIR: dataDir, ADM_APP_PATH: join(tmp, 'no-app.exe'), ADM_HOST_DEBUG: '1' },
     viewport: { width: 1280, height: 900 },
   });
   const sw = context.serviceWorkers()[0] ?? (await context.waitForEvent('serviceworker', { timeout: 10000 }));
@@ -255,13 +297,13 @@ try {
     const box = await page.locator('#vid').boundingBox();
     await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
     await page.mouse.move(box.x + box.width / 2 + 10, box.y + box.height / 2 + 5);
-    const pill = page.locator('[data-prism-video-button] .pill');
+    const pill = page.locator('[data-adm-video-button] .pill');
     await pill.waitFor({ state: 'visible', timeout: 3000 });
     const pillBox = await pill.boundingBox();
     assert.ok(pillBox.x + pillBox.width <= box.x + box.width + 1, 'pill should align to the right edge of the video');
     const since = Date.now();
     await pill.click();
-    const item = page.locator('[data-prism-video-button] .item').first();
+    const item = page.locator('[data-adm-video-button] .item').first();
     await item.waitFor({ state: 'visible', timeout: 3000 });
     const label = await item.locator('.l').textContent();
     await page.screenshot({ path: join(shots, 'video-button-menu.png'), clip: { x: box.x - 20, y: Math.max(0, box.y - 70), width: box.width + 40, height: box.height + 90 } });
@@ -273,7 +315,7 @@ try {
     assert.equal(msg.streams[0].kind, 'direct');
     assert.equal(msg.streams[0].size, 300 * 1024);
     assert.match(msg.cookies, /session=abc123/);
-    await page.locator('[data-prism-video-button] .pill.done').waitFor({ timeout: 2000 });
+    await page.locator('[data-adm-video-button] .pill.done').waitFor({ timeout: 2000 });
     return `menu item "${label}"`;
   });
 
@@ -283,12 +325,12 @@ try {
     const box = await page.locator('#vid').boundingBox();
     await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
     await page.mouse.move(box.x + box.width / 2 + 10, box.y + box.height / 2 + 5);
-    const pill = page.locator('[data-prism-video-button] .pill');
+    const pill = page.locator('[data-adm-video-button] .pill');
     await pill.waitFor({ state: 'visible', timeout: 3000 });
     let since = Date.now();
     // What a hostile page can do: reach into the open shadow root and click from script.
     const expanded = await page.evaluate(async () => {
-      const root = document.querySelector('[data-prism-video-button]').shadowRoot;
+      const root = document.querySelector('[data-adm-video-button]').shadowRoot;
       root.querySelector('.pill').click();
       await new Promise((r) => setTimeout(r, 900));
       return root.querySelector('.pill').getAttribute('aria-expanded');
@@ -296,11 +338,11 @@ try {
     assert.notEqual(expanded, 'true', 'a synthetic click opened the menu');
     // The user opens the menu; the page then clicks a format from script.
     await pill.click();
-    const items = page.locator('[data-prism-video-button] .item');
+    const items = page.locator('[data-adm-video-button] .item');
     await items.first().waitFor({ state: 'visible', timeout: 4000 });
     since = Date.now();
     await page.evaluate(() => {
-      for (const b of document.querySelector('[data-prism-video-button]').shadowRoot.querySelectorAll('.item')) b.click();
+      for (const b of document.querySelector('[data-adm-video-button]').shadowRoot.querySelectorAll('.item')) b.click();
     });
     await sleep(1000);
     assert.ok(!mock.messages.some((m) => m.receivedAt >= since && (m.msg.type === 'video' || m.msg.type === 'probeVideo')), 'a synthetic click on a format reached the app');
@@ -323,12 +365,12 @@ try {
       const box = await feed.locator('#post').boundingBox();
       await feed.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
       await feed.mouse.move(box.x + box.width / 2 + 10, box.y + box.height / 2 + 5);
-      const pill = feed.locator('[data-prism-video-button] .pill');
+      const pill = feed.locator('[data-adm-video-button] .pill');
       await pill.waitFor({ state: 'visible', timeout: 3000 });
       await pill.click();
-      const items = feed.locator('[data-prism-video-button] .item');
+      const items = feed.locator('[data-adm-video-button] .item');
       await items.first().waitFor({ state: 'visible', timeout: 3000 });
-      const menu = await feed.locator('[data-prism-video-button] .menu > *').evaluateAll((els) => els.map((e) => `${e.className}: ${e.textContent.trim()}`));
+      const menu = await feed.locator('[data-adm-video-button] .menu > *').evaluateAll((els) => els.map((e) => `${e.className}: ${e.textContent.trim()}`));
       await feed.screenshot({ path: join(shots, 'video-button-feed.png'), clip: { x: box.x - 20, y: Math.max(0, box.y - 70), width: box.width + 40, height: box.height + 140 } });
       const groups = menu.filter((l) => l.startsWith('group:'));
       assert.equal(groups[0], 'group: This video', `menu: ${menu.join(' | ')}`);
@@ -366,13 +408,13 @@ try {
         const since = Date.now();
         await hp.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
         await hp.mouse.move(box.x + box.width / 2 + 10, box.y + box.height / 2 + 5);
-        const pill = hp.locator('[data-prism-video-button] .pill');
+        const pill = hp.locator('[data-adm-video-button] .pill');
         await pill.waitFor({ state: 'visible', timeout: 3000 });
         const clicked = Date.now();
         await pill.click();
-        await hp.locator('[data-prism-video-button] .item').first().waitFor({ state: 'visible', timeout: 8000 });
+        await hp.locator('[data-adm-video-button] .item').first().waitFor({ state: 'visible', timeout: 8000 });
         const waited = Date.now() - clicked;
-        const labels = await hp.locator('[data-prism-video-button] .item .l').allTextContents();
+        const labels = await hp.locator('[data-adm-video-button] .item .l').allTextContents();
         return { since, waited, labels };
       };
 
@@ -386,7 +428,7 @@ try {
       assert.match(probe.cookies, /(^|; )strictsess=s1(;|$)/, `the site's own manifest lost the Strict cookie: ${probe.cookies}`);
       await hp.screenshot({ path: join(shots, 'video-button-hls.png') });
       const since = Date.now();
-      await hp.locator('[data-prism-video-button] .item', { hasText: '720p' }).click();
+      await hp.locator('[data-adm-video-button] .item', { hasText: '720p' }).click();
       const { msg } = await mock.waitFor((m) => m.type === 'video', 3000, { since });
       assert.equal(msg.streams.length, 1);
       assert.equal(msg.streams[0].url, master);
@@ -420,15 +462,15 @@ try {
     const box = await page.locator('#vid').boundingBox();
     await page.mouse.move(box.x + 100, box.y + 100);
     await page.mouse.move(box.x + 120, box.y + 110);
-    const pill = page.locator('[data-prism-video-button] .pill');
+    const pill = page.locator('[data-adm-video-button] .pill');
     await pill.waitFor({ state: 'visible', timeout: 3000 });
     const since = Date.now();
     await pill.click();
     const { msg: probe } = await mock.waitFor((m) => m.type === 'probeVideo', 3000, { since });
     assert.equal(probe.pageUrl, `${site.origin}/`);
-    const item = page.locator('[data-prism-video-button] .item', { hasText: '1080p' });
+    const item = page.locator('[data-adm-video-button] .item', { hasText: '1080p' });
     await item.waitFor({ state: 'visible', timeout: 3000 });
-    const labels = await page.locator('[data-prism-video-button] .item .l').allTextContents();
+    const labels = await page.locator('[data-adm-video-button] .item .l').allTextContents();
     await page.screenshot({ path: join(shots, 'video-button-formats.png'), clip: { x: box.x - 20, y: Math.max(0, box.y - 70), width: box.width + 40, height: box.height + 90 } });
     await item.click();
     const { msg } = await mock.waitFor((m) => m.type === 'video' && m.formatId, 3000, { since });
@@ -442,15 +484,17 @@ try {
     return `menu: ${labels.join(' | ')}`;
   });
 
-  // LinkedIn locks accounts whose session is used elsewhere (ACCOUNT_LOCK_SITES, 1.2.14): Prism never
-  // reads its pages ahead (no probeVideo), the menu lists the hovered video's own sources and the
-  // pick sends that file. Which post a card belongs to is covered by the linkedin* unit tests.
+  // LinkedIn locks accounts whose session is used elsewhere (ACCOUNT_LOCK_SITES): since 1.4.0 the app
+  // reads its pages, but always without the session. When that finds nothing (here), the menu lists
+  // the hovered video's own sources and the pick sends that file. Which post a card belongs to is covered by the linkedin* unit tests.
   const pickOnLinkedIn = async (p, since) => {
-    const item = p.locator('[data-prism-video-button] .item').first();
+    const item = p.locator('[data-adm-video-button] .item').first();
     await item.waitFor({ state: 'visible', timeout: 3000 });
     await item.click();
     const { msg } = await mock.waitFor((m) => m.type === 'video', 3000, { since });
-    assert.ok(!mock.messages.some((m) => m.receivedAt >= since && m.msg.type === 'probeVideo'), 'LinkedIn is never read ahead');
+    const read = mock.messages.filter((m) => m.receivedAt >= since && ['probeVideo', 'probeStream'].includes(m.msg.type)).map((m) => m.msg);
+    assert.ok(read.every((m) => m.type === 'probeVideo' && !m.cookies), `LinkedIn is read without the session: ${JSON.stringify(read)}`);
+    assert.ok(!msg.cookies, 'the LinkedIn session is never sent');
     return /\/media\/([\w-]+\.mp4)/.exec(JSON.stringify(msg))?.[1];
   };
 
@@ -460,6 +504,7 @@ try {
       const st = (await chrome.storage.local.get(k))[k];
       await chrome.storage.local.set({ [k]: { ...st, settingsSource: 'local', settings: { ...st.settings, videoSites: ['127.0.0.1', 'linkedin.com'] } } });
     });
+    await context.addCookies([{ name: 'li_at', value: 'secret', domain: '.linkedin.com', path: '/', secure: true }]);
     const tl = await context.newPage();
     try {
       await tl.goto(`${site.origin}/home`);
@@ -467,13 +512,13 @@ try {
       const box = await tl.locator('#t2').boundingBox();
       await tl.mouse.move(box.x + 100, box.y + 100);
       await tl.mouse.move(box.x + 120, box.y + 110);
-      const pill = tl.locator('[data-prism-video-button] .pill');
+      const pill = tl.locator('[data-adm-video-button] .pill');
       await pill.waitFor({ state: 'visible', timeout: 3000 });
       const since = Date.now();
       await pill.click();
       const { msg: probe } = await mock.waitFor((m) => m.type === 'probeVideo', 3000, { since });
       assert.equal(probe.pageUrl, `${site.origin}/bob/status/222`);
-      const item = tl.locator('[data-prism-video-button] .item', { hasText: '720p' });
+      const item = tl.locator('[data-adm-video-button] .item', { hasText: '720p' });
       await item.waitFor({ state: 'visible', timeout: 3000 });
       await item.click();
       const { msg } = await mock.waitFor((m) => m.type === 'video' && m.formatId, 3000, { since });
@@ -497,7 +542,7 @@ try {
         const b = await p.locator(sel).boundingBox();
         await p.mouse.move(b.x + 100, b.y + 100);
         await p.mouse.move(b.x + 120, b.y + 110);
-        const pl = p.locator('[data-prism-video-button] .pill');
+        const pl = p.locator('[data-adm-video-button] .pill');
         await pl.waitFor({ state: 'visible', timeout: 3000 });
         const t = Date.now();
         await pl.click();
@@ -530,7 +575,7 @@ try {
         const t = Date.now();
         await li.mouse.move(b.x + 100, b.y + 100);
         await li.mouse.move(b.x + 120, b.y + 110);
-        const pl = li.locator('[data-prism-video-button] .pill');
+        const pl = li.locator('[data-adm-video-button] .pill');
         await pl.waitFor({ state: 'visible', timeout: 3000 });
         await pl.click();
         fromCards.push(await pickOnLinkedIn(li, t));
@@ -545,14 +590,14 @@ try {
       const sb = await slow.locator('#t4').boundingBox();
       await slow.mouse.move(sb.x + 100, sb.y + 100);
       await slow.mouse.move(sb.x + 120, sb.y + 110);
-      const sp = slow.locator('[data-prism-video-button] .pill');
+      const sp = slow.locator('[data-adm-video-button] .pill');
       await sp.waitFor({ state: 'visible', timeout: 3000 });
       const t0 = Date.now();
       await sp.click();
-      const bestItem = slow.locator('[data-prism-video-button] .item[data-id="best"]');
+      const bestItem = slow.locator('[data-adm-video-button] .item[data-id="best"]');
       await bestItem.waitFor({ state: 'visible', timeout: 1000 });
       const shownAfter = Date.now() - t0;
-      const loading = await slow.locator('[data-prism-video-button] .loading').count();
+      const loading = await slow.locator('[data-adm-video-button] .loading').count();
       await bestItem.click();
       const { msg: bestMsg } = await mock.waitFor((m) => m.type === 'video' && m.formatId === 'best', 3000, { since: t0 });
       assert.equal(bestMsg.pageUrl, `${site.origin}/carol/status/333`);
@@ -582,7 +627,7 @@ try {
           return tab.id;
         }, [site.origin, src, id]);
       await click();
-      const items = bp.locator('[data-prism-video-button] .item');
+      const items = bp.locator('[data-adm-video-button] .item');
       await items.first().waitFor({ state: 'visible', timeout: 3000 });
       const labels = await items.locator('.d').allTextContents();
       assert.ok(labels.includes('clip.mp4'), `menu: ${labels.join(' | ')}`);
@@ -662,6 +707,34 @@ try {
     return chipText.trim();
   });
 
+  await step('(4a) "Freeze the page" sends the tab as it stands, with its pictures', async () => {
+    const page = await context.newPage();
+    const popup = await context.newPage();
+    try {
+      await page.goto(process.env.ADM_E2E_FREEZE ?? `${site.origin}/`, { waitUntil: 'load' });
+      // Something only this tab knows: it isn't at the address.
+      await page.evaluate(() => document.body.append(Object.assign(document.createElement('p'), { textContent: 'only in this tab' })));
+      const url = page.url();
+      // The first page of this run stands at the same address: this tab is the newer one.
+      const id = await sw.evaluate(async (u) => (await chrome.tabs.query({})).filter((t) => t.url === u).map((t) => t.id).sort((a, b) => b - a)[0], url);
+      await popup.goto(`chrome-extension://${extId}/popup.html?tabId=${id}`);
+      const since = Date.now();
+      await popup.click('[data-act="freeze"]');
+      const { msg } = await mock.waitFor((m) => m.type === 'freeze', 15000, { since });
+      assert.equal(msg.pageUrl, url);
+      const mhtml = Buffer.from(msg.mhtml, 'base64').toString('utf8');
+      assert.match(mhtml, /multipart\/related/);
+      assert.match(mhtml.replace(/=\r?\n/g, ''), /only in this tab/);
+      writeFileSync(join(shots, 'frozen.mhtml'), Buffer.from(msg.mhtml, 'base64'));
+      writeFileSync(join(shots, 'frozen.url'), url);
+      await popupShot(popup, join(shots, 'popup-freeze.png'));
+      return `${Math.round(mhtml.length / 1024)} KB`;
+    } finally {
+      await popup.close();
+      await page.close();
+    }
+  });
+
   await step('(4b) popup: one row per stream with its qualities, follows a single-page app, Clear', async () => {
     const spa = await context.newPage();
     const popup = await context.newPage();
@@ -672,7 +745,7 @@ try {
       await until(async () => (await sniffed()).length >= 3, 5000, 'three sniffed videos');
       await popup.goto(`chrome-extension://${extId}/popup.html?tabId=${spaTab}`);
       await popup.locator('.media').first().waitFor({ timeout: 4000 });
-      assert.equal(await popup.locator('.media').count(), 2, 'the two qualities share a row');
+      assert.equal(await popup.locator('.media').count(), 2, 'the two qualities share a tile');
       assert.equal(await popup.locator('#media-count').textContent(), '2');
       const picker = popup.locator('.media select.variant');
       assert.deepEqual((await picker.locator('option').allTextContents()).map((s) => s.split(' · ')[0]), ['720p', '360p']);
@@ -707,6 +780,323 @@ try {
     } finally {
       await popup.close();
       await spa.close();
+    }
+  });
+
+  // ---- the drop, the popup's grid, the lasso and the right file ("Damla") ----------------
+
+  const drop = (p) => p.locator('[data-adm-video-button] .wrap.show');
+  // A hand never stops at once: the last of the moves comes after the page has scrolled.
+  const point = async (p, video) => {
+    await p.locator(video).hover();
+    await sleep(120);
+    await p.locator(video).hover({ position: { x: 120, y: 130 } });
+  };
+  const petals = async (p, video) => {
+    await point(p, video);
+    await drop(p).waitFor();
+    await drop(p).locator('.pill').hover();
+    await drop(p).locator('.petal').first().waitFor();
+    return drop(p).locator('.petal').allTextContents();
+  };
+  const setSites = (videoSites) => sw.evaluate(async (sites) => {
+    const key = 'prism.state';
+    const state = (await chrome.storage.local.get(key))[key];
+    await chrome.storage.local.set({ [key]: { ...state, settings: { ...state.settings, videoSites: sites } } });
+  }, videoSites);
+
+  await step('(6) the drop: petals, a part of the video, fills with the download, opens its folder', async () => {
+    const p = await context.newPage();
+    try {
+      await p.goto(`${site.origin}/gallery.html`);
+      // Elsewhere: only what the tab itself played; nothing asks the app to read the page.
+      const since = Date.now();
+      let names = await petals(p, '#v');
+      assert.deepEqual(names, ['Best quality · MP4 · 300 KB', 'All qualities'], names.join(' | '));
+      await p.screenshot({ path: join(shots, 'drop-petals-plain.png') });
+      await sleep(300);
+      assert.ok(!mock.messages.some((m) => m.receivedAt >= since && /^probe/.test(m.msg.type)), 'pointing at a video probed it');
+      await setSites(['127.0.0.1']);
+      await p.goto(`${site.origin}/home`);
+      await p.locator('#t5').evaluate((v) => new Promise((done) => {
+        v.addEventListener('seeked', done, { once: true });
+        const go = () => (v.currentTime = 40);
+        if (v.readyState) go(); else v.addEventListener('loadedmetadata', go, { once: true });
+      }));
+      names = await petals(p, '#t5');
+      assert.deepEqual(names, ['Best quality', 'Audio only', 'With subtitles', 'Take a part', 'All qualities'], names.join(' | '));
+      await sleep(250);
+      await p.screenshot({ path: join(shots, 'drop-petals.png') });
+      const post = `${site.origin}/dave/status/444`;
+      const sent = async (label) => {
+        const at = Date.now();
+        await petals(p, '#t5');
+        await drop(p).locator('.petal', { hasText: label }).click();
+        const { msg } = await mock.waitFor((m) => m.type === 'video', 3000, { since: at });
+        assert.equal(msg.pageUrl, post);
+        await until(async () => !(await drop(p).locator('.pill.done').count()), 5000, 'the drop to be itself again');
+        return msg;
+      };
+      assert.equal((await sent('Audio only')).formatId, 'audio');
+      const subs = await sent('With subtitles');
+      assert.deepEqual([subs.formatId, subs.subtitles, subs.lang], ['best', true, 'en']);
+      await petals(p, '#t5');
+      await drop(p).locator('.petal', { hasText: 'Take a part' }).click();
+      const at = Date.now();
+      assert.equal(await drop(p).locator('.get').textContent(), 'Get this part · 0:30');
+      await drop(p).locator('[data-end="end"]').fill('60.5');
+      await sleep(250);
+      await p.screenshot({ path: join(shots, 'drop-part.png') });
+      const label = await drop(p).locator('.get').textContent();
+      await drop(p).locator('.get').click();
+      const { msg: part } = await mock.waitFor((m) => m.type === 'video' && m.part, 3000, { since: at });
+      assert.deepEqual(part.part, { start: 40, end: 60.5 });
+      // The app has it now: the drop fills, and waits for the pointer's way back.
+      mock.list.push({ url: post, id: 'd1', fileName: 'Dave.mp4', status: 'downloading', percent: 37.6, downloaded: 38e6, size: 1e8, speed: 12.4e6, etaSeconds: 5, exists: false });
+      await p.mouse.move(790, 10);
+      await until(async () => !(await drop(p).count()), 5000, 'the drop to leave');
+      await point(p, '#t5');
+      await drop(p).locator('.num', { hasText: '37%' }).waitFor({ timeout: 4000 });
+      await sleep(800);
+      await p.screenshot({ path: join(shots, 'drop-filling.png') });
+      mock.list[0].percent = 82;
+      await point(p, '#t5');
+      await drop(p).locator('.num', { hasText: '82%' }).waitFor({ timeout: 4000 });
+      Object.assign(mock.list[0], { status: 'completed', percent: 100, exists: true, speed: null });
+      await petals(p, '#t5');
+      await drop(p).locator('.petal', { hasText: 'Show in folder' }).click({ timeout: 4000 });
+      const { msg: reveal } = await mock.waitFor((m) => m.type === 'downloadAction', 3000);
+      assert.deepEqual([reveal.downloadId, reveal.action], ['d1', 'reveal']);
+      return `part "${label}" → ${JSON.stringify(part.part)}`;
+    } finally {
+      mock.list.length = 0;
+      await setSites([]);
+      await p.close();
+    }
+  });
+
+  await step('(7) popup grid: pictures at their largest, picks with a total, tonight, ZIP, live list, site switch', async () => {
+    const p = await context.newPage();
+    const popup = await context.newPage();
+    try {
+      await p.goto(`${site.origin}/gallery.html`);
+      const id = await sw.evaluate(async (origin) => (await chrome.tabs.query({ url: `${origin}/gallery*` }))[0]?.id, site.origin);
+      mock.list.push(
+        { url: 'x', id: 'r1', fileName: 'Belgesel - Derin Deniz.mp4', status: 'downloading', percent: 64, downloaded: 64e6, size: 1e8, speed: 12.4e6, etaSeconds: 83, exists: false },
+        { url: 'y', id: 'r2', fileName: 'ubuntu-26.04.iso', status: 'paused', percent: 21, downloaded: 1.1e9, size: 5e9, speed: null, etaSeconds: null, exists: false },
+      );
+      await popup.goto(`chrome-extension://${extId}/popup.html?tabId=${id}`);
+      await popup.locator('.thing.k-image').first().waitFor({ timeout: 4000 });
+      assert.equal(await popup.locator('#found').textContent(), '6 things on this page');
+      assert.equal(await popup.locator('.thing.k-image').count(), 5, 'the small icon is not listed');
+      await popupShot(popup, join(shots, 'popup-grid.png'));
+      await popup.locator('[data-f="image"]').click();
+      assert.equal(await popup.locator('.thing').count(), 5);
+      await popup.locator('.thing.k-image .face').nth(0).click();
+      await popup.locator('.thing.k-image .face').nth(1).click();
+      await popup.locator('.big', { hasText: 'Download these 2 · 3.8 MB' }).waitFor({ timeout: 3000 });
+      await popup.locator('#zip').check();
+      await popup.locator('#running .run').nth(1).waitFor();
+      await popup.locator('.thing.k-image .face').nth(1).focus();
+      await popupShot(popup, join(shots, 'popup-picked.png'));
+      await popup.emulateMedia({ colorScheme: 'dark' });
+      await popupShot(popup, join(shots, 'popup-picked-dark.png'));
+      await popup.emulateMedia({ colorScheme: 'light' });
+      let since = Date.now();
+      await popup.locator('.big').click();
+      const { msg } = await mock.waitFor((m) => m.type === 'batch', 3000, { since });
+      assert.deepEqual(msg.items.map((i) => i.url), [`${site.origin}/pic/0-2400x1500.png`, `${site.origin}/pic/1-1600x1000.svg`]);
+      assert.deepEqual([msg.start, msg.zip, msg.kind], ['now', true, 'images']);
+      // Everything on the page, tonight: the video with its headers, the pictures as a batch.
+      await popup.locator('[data-f="all"]').click();
+      await popup.locator('[data-act="pickall"]').click();
+      since = Date.now();
+      await popup.locator('[data-act="night"]').click();
+      const { msg: night } = await mock.waitFor((m) => m.type === 'batch', 3000, { since });
+      const { msg: video } = await mock.waitFor((m) => m.type === 'video', 3000, { since });
+      assert.deepEqual([night.start, night.items.length, video.start], ['night', 5, 'night']);
+      // The live list: a pause and a resume.
+      since = Date.now();
+      await popup.locator('[data-dl="r1"] [data-act="control"]').click();
+      const { msg: pause } = await mock.waitFor((m) => m.type === 'downloadAction', 3000, { since });
+      assert.deepEqual([pause.downloadId, pause.action], ['r1', 'pause']);
+      // Off for this site: no drop, nothing listed; the app's settings untouched.
+      await popup.locator('.switch', { has: popup.locator('#site') }).click();
+      await popup.locator('#found', { hasText: 'Off on this site' }).waitFor({ timeout: 3000 });
+      await p.locator('#v').hover();
+      await sleep(400);
+      assert.equal(await drop(p).count(), 0);
+      const st = await sw.evaluate(async () => (await chrome.storage.local.get('prism.state'))['prism.state']);
+      assert.deepEqual([st.offSites, st.settings.excludedSites, st.settingsSource === 'local'], [['127.0.0.1'], ['never-capture.test'], false]);
+      await popup.locator('.switch', { has: popup.locator('#site') }).click();
+      await popup.locator('.thing').first().waitFor({ timeout: 3000 });
+      return '2 pictures → ZIP batch, 5 + 1 tonight, pause, site off and on';
+    } finally {
+      mock.list.length = 0;
+      await popup.close();
+      await p.close();
+    }
+  });
+
+  await step('(8) lasso: draws around pictures, takes their largest versions, Escape leaves', async () => {
+    const p = await context.newPage();
+    try {
+      await p.setViewportSize({ width: 1000, height: 780 });
+      await p.goto(`${site.origin}/gallery.html`);
+      const start = () => sw.evaluate(async (origin) => {
+        const [tab] = await chrome.tabs.query({ url: `${origin}/gallery*` });
+        await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ['lasso.js'] });
+      }, site.origin);
+      await start();
+      const card = p.locator('[data-adm-lasso] .card');
+      await card.waitFor();
+      const a = await p.locator('#p0').boundingBox();
+      const b = await p.locator('#p1').boundingBox();
+      await p.mouse.move(a.x + 30, a.y + 20);
+      await p.mouse.down();
+      for (const [x, y] of [[b.x + 200, b.y + 15], [b.x + 215, b.y + 130], [a.x + 120, a.y + 142], [a.x + 25, a.y + 120]]) await p.mouse.move(x, y, { steps: 12 });
+      await p.screenshot({ path: join(shots, 'lasso-drawing.png') });
+      await p.mouse.up();
+      await card.locator('b', { hasText: '2 pictures picked' }).waitFor({ timeout: 2000 });
+      await card.getByText('Their largest versions · 3.8 MB').waitFor({ timeout: 3000 });
+      // A click adds one, another takes it back.
+      const c = await p.locator('#p2').boundingBox();
+      await p.mouse.click(c.x + 40, c.y + 40);
+      await card.locator('b', { hasText: '3 pictures picked' }).waitFor({ timeout: 2000 });
+      await p.screenshot({ path: join(shots, 'lasso-picked.png') });
+      await p.mouse.click(c.x + 40, c.y + 40);
+      await card.locator('b', { hasText: '2 pictures picked' }).waitFor({ timeout: 2000 });
+      // The page's own scripts can't press the button.
+      let since = Date.now();
+      await p.evaluate(() => document.querySelector('[data-adm-lasso]').shadowRoot.querySelector('[data-act="get"]').click());
+      await sleep(300);
+      assert.ok(!mock.messages.some((m) => m.receivedAt >= since && m.msg.type === 'batch'), 'a scripted click was taken');
+      since = Date.now();
+      await card.getByRole('button', { name: 'Download' }).click();
+      const { msg } = await mock.waitFor((m) => m.type === 'batch', 3000, { since });
+      assert.deepEqual(msg.items.map((i) => i.url), [`${site.origin}/pic/0-2400x1500.png`, `${site.origin}/pic/1-1600x1000.svg`]);
+      assert.equal(msg.start, 'now');
+      await card.waitFor({ state: 'detached', timeout: 4000 });
+      await start();
+      await card.waitFor();
+      await p.keyboard.press('Escape');
+      await card.waitFor({ state: 'detached' });
+      return '2 pictures by line, one more by click and back, sent at full size';
+    } finally {
+      await p.close();
+    }
+  });
+
+  await step('(9) the right file: found on a release page filled in later, others on request', async () => {
+    const p = await context.newPage();
+    try {
+      await p.goto(`${site.origin}/release.html`);
+      const card = p.locator('[data-adm-file] .card');
+      await card.waitFor({ timeout: 6000 });
+      const name = await card.locator('.name').textContent();
+      const own = { darwin: /\.dmg$/, win32: /setup\.exe$/, linux: /\.(?:AppImage|deb)$/ }[process.platform];
+      assert.match(name, own);
+      await p.screenshot({ path: join(shots, 'right-file.png') });
+      await card.getByRole('button', { name: 'Choose another' }).click();
+      assert.equal(await card.locator('.other').count(), 6);
+      await p.screenshot({ path: join(shots, 'right-file-others.png') });
+      const since = Date.now();
+      await card.getByRole('button', { name: 'Download', exact: true }).click();
+      const { msg } = await mock.waitFor((m) => m.type === 'download', 3000, { since });
+      assert.ok(msg.url.endsWith(`/releases/download/v2.1/${name}`), msg.url);
+      await card.waitFor({ state: 'detached', timeout: 4000 });
+      // Switched off in Options: it stays away.
+      await sw.evaluate(() => chrome.storage.local.set({ 'prism.fileHelper': false }));
+      await p.reload();
+      await sleep(2500);
+      assert.equal(await card.count(), 0);
+      return name;
+    } finally {
+      await sw.evaluate(() => chrome.storage.local.remove('prism.fileHelper'));
+      await p.close();
+    }
+  });
+
+  await step('(11) this site as a source: looked at, corrected by a click, added; the page can’t press it', async () => {
+    const p = await context.newPage();
+    const dialogs = [];
+    p.on('dialog', (d) => (dialogs.push(d.message()), d.dismiss()));
+    let shown;
+    try {
+      await p.goto(`${site.origin}/release.html`);
+      const tabId = await sw.evaluate(async (u) => (await chrome.tabs.query({ url: `${u}/release*` }))[0].id, site.origin);
+      const popup = await context.newPage();
+      await popup.setViewportSize({ width: 400, height: 600 });
+      await popup.goto(`chrome-extension://${extId}/popup.html?tabId=${tabId}`);
+      const button = popup.locator('[data-act="source"]');
+      await button.waitFor();
+      await popupShot(popup, join(shots, 'popup-source.png'));
+      let since = Date.now();
+      await button.click();
+      const { msg: look } = await mock.waitFor((m) => m.type === 'sourceLook', 5000, { since });
+      assert.equal(look.pageUrl, `${site.origin}/release.html`);
+      await p.bringToFront();
+      let c = await sourceCard(p, (x) => x.acts.show);
+      // What the site wrote is shown as text.
+      assert.ok(c.text.includes('<img src=x onerror=alert(1)>'), c.text);
+      assert.ok(c.text.includes('127.0.0.1') || c.text.includes('localhost'), 'the site the words go to is named');
+      await p.screenshot({ path: join(shots, 'source-found.png') });
+      assert.equal(await p.evaluate(() => document.querySelector('[data-adm-source]').shadowRoot), null);
+      // "Wrong, let me show you": the page of results, in a tab of its own.
+      const opened = context.waitForEvent('page');
+      await c.click('show');
+      shown = await opened;
+      await shown.waitForLoadState();
+      assert.ok(shown.url().endsWith('/gallery.html?s=word'), shown.url());
+      await shown.evaluate(() => {
+        const a = document.createElement('a');
+        a.href = '/w/7#top';
+        a.id = 'title';
+        a.textContent = 'A result';
+        a.style.cssText = 'position:absolute;left:40px;top:300px;font-size:30px;background:#fff';
+        document.body.append(a);
+      });
+      c = await sourceCard(shown, (x) => x.acts.notSearch);
+      since = Date.now();
+      const box = await shown.locator('#title').boundingBox();
+      await shown.mouse.move(box.x + 20, box.y + 10);
+      await shown.screenshot({ path: join(shots, 'source-teach.png') });
+      await shown.mouse.click(box.x + 20, box.y + 10);
+      const { msg: teach } = await mock.waitFor((m) => m.type === 'sourceTeach', 5000, { since });
+      assert.equal(teach.link, `${site.origin}/w/7`);
+      assert.ok(shown.url().endsWith('?s=word'), 'the click went to the site');
+      c = await sourceCard(shown, (x) => x.text.includes('The clicked one'));
+      since = Date.now();
+      await c.click('add');
+      const { msg: add } = await mock.waitFor((m) => m.type === 'sourceAdd', 5000, { since });
+      assert.deepEqual([add.draft, add.recipe], ['draft-sourceTeach', undefined]);
+      await sourceCard(shown, (x) => x.text.includes('Added'));
+      await shown.keyboard.press('Escape');
+      assert.equal(await shown.locator('[data-adm-source]').count(), 0);
+      assert.deepEqual(dialogs, []);
+      await popup.close().catch(() => {});
+      return 'found, shown, taught by a click, added by its draft';
+    } finally {
+      await shown?.close();
+      await p.close();
+    }
+  });
+
+  await step('(10) options: every text and value is there', async () => {
+    const o = await context.newPage();
+    const errors = [];
+    o.on('pageerror', (e) => errors.push(e.message));
+    try {
+      await o.setViewportSize({ width: 760, height: 900 });
+      await o.goto(`chrome-extension://${extId}/options.html`);
+      await until(() => o.locator('#captureEnabled').isChecked(), 3000, 'the settings');
+      assert.equal(await o.locator('#sync').textContent(), 'Sync from ADM');
+      assert.equal(await o.locator('#fileHelper').isChecked(), true);
+      assert.ok((await o.locator('#extensions').inputValue()).length > 10);
+      assert.deepEqual(errors, []);
+      await o.screenshot({ path: join(shots, 'options.png'), fullPage: true });
+    } finally {
+      await o.close();
     }
   });
 
@@ -749,7 +1139,7 @@ try {
   await mock?.close().catch(() => {});
   await site?.close().catch(() => {});
   try {
-    execFileSync(hostExe, ['unregister', '--browsers', browsers, '--manifest-dir', nmDir], { stdio: 'ignore', env: { ...process.env, PRISM_DATA_DIR: dataDir } });
+    execFileSync(hostExe, ['unregister', '--browsers', browsers, '--manifest-dir', nmDir], { stdio: 'ignore', env: hostEnv });
   } catch {
     /* ignore */
   }

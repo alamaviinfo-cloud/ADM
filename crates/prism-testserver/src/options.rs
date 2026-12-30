@@ -14,6 +14,8 @@ pub enum LimitMode {
     Status503,
     /// Answer `429 Too Many Requests` (with `Retry-After: 1`) and close.
     Status429,
+    /// Answer `403 Forbidden` and close, as sites with links for one connection do.
+    Status403,
     /// Close the TCP connection immediately without reading the request.
     Reset,
 }
@@ -24,9 +26,10 @@ impl std::str::FromStr for LimitMode {
         match s.to_ascii_lowercase().as_str() {
             "503" => Ok(Self::Status503),
             "429" => Ok(Self::Status429),
+            "403" => Ok(Self::Status403),
             "reset" | "rst" => Ok(Self::Reset),
             other => Err(format!(
-                "unknown limit mode {other:?} (use 503, 429 or reset)"
+                "unknown limit mode {other:?} (use 503, 429, 403 or reset)"
             )),
         }
     }
@@ -193,6 +196,8 @@ pub struct ServerConfig {
     pub port: u16,
     /// Maximum concurrent TCP connections; extra connections are refused per `limit_mode`.
     pub max_connections: Option<usize>,
+    /// How long a closed connection still counts as open.
+    pub releases_after: Duration,
     /// How extra connections are refused.
     pub limit_mode: LimitMode,
     /// User name for `auth=basic|digest` routes.
@@ -213,6 +218,7 @@ impl Default for ServerConfig {
             bind: IpAddr::V4(Ipv4Addr::LOCALHOST),
             port: 0,
             max_connections: None,
+            releases_after: Duration::ZERO,
             limit_mode: LimitMode::default(),
             username: "user".into(),
             password: "pass".into(),

@@ -104,6 +104,30 @@ pub fn context_args(
     a
 }
 
+/// A YouTube channel's own address lists its tabs (Videos, Shorts, Live), not videos: the
+/// address of its Videos tab. `None`: not a channel's own address.
+pub fn channel_videos(url: &str) -> Option<String> {
+    let mut u = url::Url::parse(url).ok().filter(|_| is_youtube(url))?;
+    let segs: Vec<String> = u
+        .path_segments()?
+        .filter(|s| !s.is_empty())
+        .map(str::to_string)
+        .collect();
+    let base = match segs.first()?.as_str() {
+        s if s.starts_with('@') && s.len() > 1 => 1,
+        "channel" | "c" | "user" => 2,
+        _ => return None,
+    };
+    let tab = segs.get(base).map(String::as_str);
+    if segs.len() < base || !matches!(tab, None | Some("featured")) {
+        return None;
+    }
+    u.set_path(&format!("/{}/videos", segs[..base].join("/")));
+    u.set_query(None);
+    u.set_fragment(None);
+    Some(u.into())
+}
+
 /// `url` as yt-dlp's extractors know it. bilibili's English pages (`bilibili.com/en/video/…`)
 /// show the same video as `/video/…`, but yt-dlp only reads the latter and falls back to its
 /// generic reader, which finds no formats.
@@ -116,6 +140,9 @@ pub fn extractor_url(url: &str) -> String {
         let path = format!("/{rest}");
         u.set_path(&path);
         return u.into();
+    }
+    if let Some(videos) = channel_videos(url) {
+        return videos;
     }
     url.into()
 }
@@ -588,5 +615,45 @@ mod tests {
         let path = a.0.clone();
         drop(a);
         assert!(!path.exists());
+    }
+}
+
+#[cfg(test)]
+mod channel_tests {
+    use super::{channel_videos, extractor_url};
+
+    #[test]
+    fn a_channel_means_its_videos() {
+        for (from, to) in [
+            (
+                "https://www.youtube.com/@Blender",
+                "https://www.youtube.com/@Blender/videos",
+            ),
+            (
+                "https://youtube.com/@Blender/featured?si=x",
+                "https://youtube.com/@Blender/videos",
+            ),
+            (
+                "https://www.youtube.com/channel/UC1/",
+                "https://www.youtube.com/channel/UC1/videos",
+            ),
+            (
+                "https://www.youtube.com/user/b",
+                "https://www.youtube.com/user/b/videos",
+            ),
+        ] {
+            assert_eq!(extractor_url(from), to);
+        }
+        for same in [
+            "https://www.youtube.com/@Blender/shorts",
+            "https://www.youtube.com/@Blender/playlists",
+            "https://www.youtube.com/watch?v=1",
+            "https://www.youtube.com/channel",
+            "https://www.youtube.com/",
+            "https://example.com/@Blender",
+        ] {
+            assert_eq!(channel_videos(same), None, "{same}");
+            assert_eq!(extractor_url(same), same);
+        }
     }
 }

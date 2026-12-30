@@ -1,0 +1,22 @@
+{
+  "id": "cleveland-rooms",
+  "name": "Rooms of the Cleveland Museum",
+  "version": "1.0.0",
+  "api": 1,
+  "author": "ADM",
+  "home": "https://www.clevelandart.org",
+  "license": "MIT",
+  "about": {
+    "en": "Walk through the museum's collections and take home what belongs to everybody (CC0).",
+    "tr": "Müzenin bölümlerini gez, herkese ait olan (CC0) eserleri indir."
+  },
+  "hosts": ["clevelandart.org"],
+  "screens": [{ "id": "rooms", "title": { "en": "Rooms", "tr": "Bölümler" } }],
+  "settings": [
+    {
+      "id": "shown",
+      "type": "switch",
+      "label": { "en": "Only works that are on show now", "tr": "Yalnız şu an sergilenen eserler" }
+    }
+  ]
+}

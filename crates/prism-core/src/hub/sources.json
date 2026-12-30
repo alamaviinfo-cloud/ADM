@@ -1,0 +1,334 @@
+[
+  {
+    "id": "archive",
+    "name": "Internet Archive",
+    "home": "https://archive.org",
+    "hosts": [
+      "archive.org"
+    ],
+    "search": [
+      {
+        "kinds": {
+          "video": "movies",
+          "audio": "audio",
+          "document": "texts"
+        },
+        "url": "https://archive.org/advancedsearch.php?q=title%3A%28{query}%29%20AND%20mediatype%3A{kind}%20AND%20licenseurl%3A%5B%2A%20TO%20%2A%5D%20AND%20NOT%20access-restricted-item%3Atrue&fl%5B%5D=identifier&fl%5B%5D=title&fl%5B%5D=creator&fl%5B%5D=licenseurl&fl%5B%5D=year&sort%5B%5D=downloads%20desc&rows={count}&page={page}&output=json",
+        "newest": "https://archive.org/advancedsearch.php?q=title%3A%28{query}%29%20AND%20mediatype%3A{kind}%20AND%20licenseurl%3A%5B%2A%20TO%20%2A%5D%20AND%20NOT%20access-restricted-item%3Atrue&fl%5B%5D=identifier&fl%5B%5D=title&fl%5B%5D=creator&fl%5B%5D=licenseurl&fl%5B%5D=year&sort%5B%5D=addeddate%20desc&rows={count}&page={page}&output=json",
+        "list": "response.docs",
+        "item": {
+          "title": "{title}",
+          "by": "{creator}",
+          "year": "{year}",
+          "license": "{licenseurl}",
+          "thumb": "https://archive.org/services/img/{identifier}",
+          "page": "https://archive.org/details/{identifier}",
+          "files": "https://archive.org/metadata/{identifier}"
+        }
+      }
+    ],
+    "files": {
+      "list": "files",
+      "item": {
+        "name": "{name}",
+        "url": "https://archive.org/download/{/metadata.identifier}/{name}",
+        "size": "{size}",
+        "seconds": "{length}",
+        "height": "{height}",
+        "original": "{source}"
+      },
+      "original": "original",
+      "skip": [
+        "_meta.",
+        "_files.xml",
+        "_reviews.xml",
+        "_chocr.html.gz",
+        "_djvu.xml",
+        "_hocr_searchtext.txt.gz",
+        "_hocr_pageindex.json.gz",
+        "_page_numbers.json",
+        "_scandata.xml",
+        "_jp2.zip",
+        "_thumb.jpg",
+        "__ia_thumb.jpg",
+        ".afpk",
+        ".thumbs/",
+        "_spectrogram.png",
+        ".torrent"
+      ]
+    }
+  },
+  {
+    "id": "nasa",
+    "name": "NASA",
+    "home": "https://images.nasa.gov",
+    "license": "NASA",
+    "licensePage": "https://www.nasa.gov/nasa-brand-center/images-and-media/",
+    "hosts": [
+      "nasa.gov"
+    ],
+    "search": [
+      {
+        "kinds": {
+          "picture": "image",
+          "video": "video",
+          "audio": "audio"
+        },
+        "url": "https://images-api.nasa.gov/search?q={query}&media_type={kind}&page_size={count}&page={page}",
+        "list": "collection.items",
+        "item": {
+          "title": "{data.0.title}",
+          "by": "{data.0.center}",
+          "note": "{data.0.description}",
+          "year": "{data.0.date_created}",
+          "thumb": "{links.[rel=preview].href}",
+          "page": "https://images.nasa.gov/details/{data.0.nasa_id}",
+          "files": "https://images-api.nasa.gov/asset/{data.0.nasa_id}"
+        }
+      }
+    ],
+    "files": {
+      "list": "collection.items",
+      "item": {
+        "url": "{href}"
+      },
+      "skip": [
+        "metadata.json",
+        "~thumb.jpg"
+      ]
+    }
+  },
+  {
+    "id": "openverse",
+    "name": "Openverse",
+    "home": "https://openverse.org",
+    "hosts": [
+      "openverse.org"
+    ],
+    "search": [
+      {
+        "kinds": {
+          "picture": "images",
+          "audio": "audio"
+        },
+        "url": "https://api.openverse.org/v1/{kind}/?q={query}&page_size=20&page={page}",
+        "list": "results",
+        "item": {
+          "title": "{title}",
+          "by": "{creator}",
+          "license": "{license_url}",
+          "thumb": "{thumbnail}",
+          "page": "{foreign_landing_url}",
+          "file": "{url}",
+          "size": "{filesize}",
+          "millis": "{duration}",
+          "width": "{width}",
+          "height": "{height}",
+          "ending": "{filetype}"
+        }
+      }
+    ]
+  },
+  {
+    "id": "commons",
+    "name": "Wikimedia Commons",
+    "home": "https://commons.wikimedia.org",
+    "hosts": [
+      "wikimedia.org"
+    ],
+    "search": [
+      {
+        "kinds": {
+          "picture": "bitmap",
+          "video": "video",
+          "audio": "audio"
+        },
+        "url": "https://commons.wikimedia.org/w/api.php?action=query&generator=search&gsrsearch={query}%20filetype%3A{kind}&gsrnamespace=6&gsrlimit={count}&gsroffset={offset}&prop=imageinfo&iiprop=url%7Csize%7Cextmetadata&iiextmetadatafilter=LicenseUrl%7CLicenseShortName%7CArtist&iiurlwidth=400&format=json&formatversion=2",
+        "newest": "https://commons.wikimedia.org/w/api.php?action=query&generator=search&gsrsearch={intitle}%20filetype%3A{kind}&gsrnamespace=6&gsrlimit={count}&gsroffset={offset}&gsrsort=create_timestamp_desc&prop=imageinfo&iiprop=url%7Csize%7Cextmetadata&iiextmetadatafilter=LicenseUrl%7CLicenseShortName%7CArtist&iiurlwidth=400&format=json&formatversion=2",
+        "list": "query.pages",
+        "item": {
+          "title": "{title}",
+          "by": "{imageinfo.0.extmetadata.Artist.value}",
+          "license": "{imageinfo.0.extmetadata.LicenseUrl.value}",
+          "licenseName": "{imageinfo.0.extmetadata.LicenseShortName.value}",
+          "thumb": "{imageinfo.0.thumburl}",
+          "page": "{imageinfo.0.descriptionurl}",
+          "file": "{imageinfo.0.url}",
+          "size": "{imageinfo.0.size}",
+          "seconds": "{imageinfo.0.duration}",
+          "width": "{imageinfo.0.width}",
+          "height": "{imageinfo.0.height}",
+          "fileName": "{title}"
+        },
+        "sort": "index",
+        "cut": {
+          "title": "File:",
+          "fileName": "File:"
+        }
+      }
+    ]
+  },
+  {
+    "id": "librivox",
+    "name": "LibriVox",
+    "home": "https://librivox.org",
+    "license": "https://creativecommons.org/publicdomain/mark/1.0/",
+    "hosts": [
+      "librivox.org"
+    ],
+    "search": [
+      {
+        "kinds": {
+          "audio": "audiobooks"
+        },
+        "url": "https://librivox.org/api/feed/{kind}?title=%5E{query}&format=json&coverart=1&limit={count}&offset={offset}",
+        "newest": "https://librivox.org/api/feed/{kind}?since={since}&format=json&coverart=1&limit=200",
+        "list": "books",
+        "item": {
+          "title": "{title}",
+          "by": "{authors.0.first_name} {authors.0.last_name}",
+          "year": "{copyright_year}",
+          "thumb": "{coverart_thumbnail}",
+          "page": "{url_librivox}",
+          "file": "{url_zip_file}",
+          "fileName": "{title}.zip",
+          "seconds": "{totaltimesecs}"
+        }
+      }
+    ]
+  },
+  {
+    "id": "zenodo",
+    "name": "Zenodo",
+    "home": "https://zenodo.org",
+    "hosts": [
+      "zenodo.org"
+    ],
+    "search": [
+      {
+        "kinds": {
+          "document": "publication"
+        },
+        "url": "https://zenodo.org/api/records?q={query}%20AND%20access_right%3Aopen&type={kind}&size={count}&page={page}",
+        "newest": "https://zenodo.org/api/records?q=%28title%3A%28{all}%29%20OR%20creators.name%3A%28{all}%29%29%20AND%20access_right%3Aopen&type={kind}&size={count}&page={page}&sort=mostrecent",
+        "list": "hits.hits",
+        "item": {
+          "title": "{metadata.title}",
+          "by": "{metadata.creators.0.name}",
+          "year": "{metadata.publication_date}",
+          "licenseName": "{metadata.license.id}",
+          "page": "https://zenodo.org/records/{id}",
+          "files": "https://zenodo.org/api/records/{id}/files"
+        }
+      }
+    ],
+    "files": {
+      "list": "entries",
+      "item": {
+        "name": "{key}",
+        "url": "{links.content}",
+        "size": "{size}"
+      }
+    }
+  },
+  {
+    "id": "gutenberg",
+    "name": "Project Gutenberg",
+    "home": "https://www.gutenberg.org",
+    "license": "Project Gutenberg",
+    "licensePage": "https://www.gutenberg.org/policy/permission.html",
+    "hosts": [
+      "gutenberg.org"
+    ],
+    "search": [
+      {
+        "kinds": {
+          "document": ""
+        },
+        "url": "https://www.gutenberg.org/ebooks/search.opds/?query={query}&start_index={start}",
+        "newest": "https://www.gutenberg.org/ebooks/search.opds/?query={query}&start_index={start}&sort_order=release_date",
+        "list": "entries",
+        "item": {
+          "title": "{title}",
+          "by": "{note}",
+          "files": "{more}"
+        },
+        "skip": [
+          "search.opds", "/ebooks.opds"
+        ]
+      }
+    ],
+    "files": {
+      "list": "files",
+      "item": {
+        "name": "{name}",
+        "url": "{url}",
+        "size": "{size}"
+      }
+    }
+  },
+  {
+    "id": "arxiv",
+    "name": "arXiv",
+    "home": "https://arxiv.org",
+    "license": "arXiv",
+    "licensePage": "https://info.arxiv.org/help/license/index.html",
+    "hosts": [
+      "arxiv.org"
+    ],
+    "search": [
+      {
+        "kinds": {
+          "document": ""
+        },
+        "url": "https://export.arxiv.org/api/query?search_query=all:{query}&start={offset}&max_results={count}",
+        "newest": "https://export.arxiv.org/api/query?search_query=%28ti:%28{all}%29%20OR%20au:%28{all}%29%29&start={offset}&max_results={count}&sortBy=submittedDate&sortOrder=descending",
+        "list": "entries",
+        "item": {
+          "title": "{title}",
+          "by": "{by}",
+          "year": "{date}",
+          "page": "{page}",
+          "file": "{files.0.url}",
+          "ending": "pdf"
+        }
+      }
+    ]
+  },
+  {
+    "id": "github",
+    "name": "GitHub",
+    "home": "https://github.com",
+    "hosts": [
+      "github.com"
+    ],
+    "search": [
+      {
+        "kinds": {
+          "program": ""
+        },
+        "url": "https://api.github.com/search/repositories?q={query}%20stars%3A%3E%3D50%20archived%3Afalse&per_page={count}&page={page}",
+        "list": "items",
+        "item": {
+          "title": "{name}",
+          "by": "{owner.login}",
+          "note": "{description}",
+          "year": "{pushed_at}",
+          "licenseName": "{license.spdx_id}",
+          "thumb": "{owner.avatar_url}",
+          "page": "{html_url}",
+          "files": "https://api.github.com/repos/{full_name}/releases/latest"
+        }
+      }
+    ],
+    "files": {
+      "list": "assets",
+      "item": {
+        "name": "{name}",
+        "url": "{browser_download_url}",
+        "size": "{size}",
+        "sum": "{digest}"
+      }
+    }
+  }
+]

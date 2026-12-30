@@ -70,6 +70,8 @@ const timeline = () => `<!doctype html>
     <video id="t2" src="/media/post-640p.mp4" width="640" height="360" muted preload="auto"></video></article>
   <article><a href="/carol">Carol</a> · <a href="/carol/status/333">5h</a>
     <video id="t4" src="/media/clip.mp4" width="640" height="360" muted preload="auto"></video></article>
+  <article><a href="/dave">Dave</a> · <a href="/dave/status/444">6h</a>
+    <video id="t5" src="/sound/talk.wav" width="640" height="360" muted preload="auto"></video></article>
   <a href="/reel/R1abc/" title="Instagram Explore style tile"><video id="t3" src="/media/post-360p.mp4" width="640" height="360" muted preload="auto"></video></a>
   <p style="height:600px">filler</p>
 </body></html>`;
@@ -90,6 +92,31 @@ v1080.m3u8
 #EXT-X-STREAM-INF:BANDWIDTH=2000000,RESOLUTION=1280x720
 v720.m3u8
 `;
+
+// Drawn pictures (SVG): a gallery whose thumbnails link to the full picture or name it in `srcset`.
+const HUES = [150, 205, 260, 20, 45, 330];
+const drawn = (n, w, h) => `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 320 200" preserveAspectRatio="xMidYMid slice"><defs><linearGradient id="a" x1="0" y1="0" x2="1" y2="1"><stop stop-color="hsl(${HUES[n % 6]} 70% 78%)"/><stop offset="1" stop-color="hsl(${HUES[(n + 2) % 6]} 60% 62%)"/></linearGradient></defs><rect width="320" height="200" fill="url(#a)"/><circle cx="${60 + n * 30}" cy="66" r="26" fill="#fff" opacity=".8"/><path d="M0 170 80 100l60 50 70-80 110 90v40H0z" fill="hsl(${HUES[(n + 1) % 6]} 40% 38%)" opacity=".75"/></svg>`;
+const gallery = () => `<!doctype html><html><head><meta charset="utf-8"><title>Yaz tatili</title>
+<style>body{margin:24px;font:15px system-ui;background:#fff}.g{display:grid;grid-template-columns:repeat(3,240px);gap:18px;margin-top:18px}img{display:block;width:240px;height:150px;object-fit:cover;border-radius:10px}video{display:block;background:#123}</style></head><body>
+<video id="v" src="/media/clip.mp4" poster="/pic/5-640x400.svg" width="560" height="315" muted preload="auto"></video>
+<div class="g">
+<a href="/pic/0-2400x1500.png"><img id="p0" src="/pic/0-320x200.svg" alt="Koy"></a>
+<img id="p1" src="/pic/1-320x200.svg" srcset="/pic/1-320x200.svg 320w, /pic/1-1600x1000.svg 1600w" sizes="240px" alt="Tepe">
+<img id="p2" src="/pic/2-640x400.svg" alt="Akşam"><img id="p3" src="/pic/3-640x400.svg" alt="Orman"><img id="p4" src="/pic/4-640x400.svg" alt="Liman"></div>
+<p><img id="icon" src="/pic/5-32x32.svg" style="width:32px;height:32px"></p></body></html>`;
+
+const releaseNames = ['Defter_2.1_aarch64.dmg', 'Defter_2.1_x64.dmg', 'Defter_2.1_x64-setup.exe', 'Defter_2.1_arm64-setup.exe', 'defter_2.1_amd64.deb', 'Defter_2.1_amd64.AppImage', 'Defter_2.1_arm64.AppImage', 'checksums.txt'];
+const releasePage = () => `<!doctype html><html><head><meta charset="utf-8"><title>Defter 2.1</title><style>body{font:15px system-ui;margin:32px}li{margin:8px 0}</style></head><body><h1>Defter 2.1</h1><ul id="files"></ul>
+<script>setTimeout(() => { document.getElementById('files').innerHTML = ${JSON.stringify(releaseNames.map((n) => `<li><a href="/o/defter/releases/download/v2.1/${n}">${n}</a></li>`).join(''))}; }, 700);</script></body></html>`;
+
+// 90 s of silence: the one thing here a player can tell the length of.
+const WAV = (() => {
+  const n = 90 * 8000;
+  const b = Buffer.alloc(44 + n, 128);
+  b.write('RIFF', 0); b.writeUInt32LE(36 + n, 4); b.write('WAVEfmt ', 8); b.writeUInt32LE(16, 16); b.writeUInt16LE(1, 20); b.writeUInt16LE(1, 22);
+  b.writeUInt32LE(8000, 24); b.writeUInt32LE(8000, 28); b.writeUInt16LE(1, 32); b.writeUInt16LE(8, 34); b.write('data', 36); b.writeUInt32LE(n, 40);
+  return b;
+})();
 
 const PNG = Buffer.from('89504e470d0a1a0a0000000d4948445200000001000000010806000000' + '1f15c4890000000d49444154789c6360000002000154a24f5d0000000049454e44ae426082', 'hex');
 
@@ -121,6 +148,17 @@ export async function startSite() {
 <video id="b" src="/media/post-360p.mp4" width="320" height="180" muted preload="auto"></video>
 <video id="c" src="/media/clip.mp4?spa=1" width="320" height="180" muted preload="auto"></video>
 <script>window.play = (src) => { const v = document.createElement('video'); v.muted = true; v.preload = 'auto'; v.src = src; document.body.append(v); };</script>`);
+    }
+    if (url.pathname === '/gallery.html' || url.pathname === '/release.html') {
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+      return res.end(url.pathname === '/gallery.html' ? gallery() : releasePage());
+    }
+    const pic = /^\/pic\/(\d)-(\d+)x(\d+)\./.exec(url.pathname);
+    if (pic) {
+      const body = Buffer.from(drawn(Number(pic[1]), pic[2], pic[3]));
+      // `HEAD` says the size the real picture would have.
+      res.writeHead(200, { 'Content-Type': 'image/svg+xml', 'Content-Length': req.method === 'HEAD' ? Number(pic[2]) * 1000 : body.length });
+      return res.end(req.method === 'HEAD' ? undefined : body);
     }
     if (url.pathname === '/feed.html') {
       res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
@@ -170,6 +208,13 @@ export async function startSite() {
       if (range) headers['Content-Range'] = `bytes ${start}-${end}/${mp4}`;
       res.writeHead(range ? 206 : 200, headers);
       return res.end(Buffer.alloc(end - start + 1));
+    }
+    if (url.pathname.startsWith('/sound/')) {
+      const range = /bytes=(\d+)-(\d*)/.exec(req.headers.range ?? '');
+      const start = range ? Number(range[1]) : 0;
+      const body = WAV.subarray(start, range && range[2] ? Number(range[2]) + 1 : undefined);
+      res.writeHead(range ? 206 : 200, { 'Content-Type': 'audio/wav', 'Accept-Ranges': 'bytes', 'Content-Length': body.length, ...(range ? { 'Content-Range': `bytes ${start}-${start + body.length - 1}/${WAV.length}` } : {}) });
+      return res.end(body);
     }
     if (url.pathname.startsWith('/img/')) {
       res.writeHead(200, { 'Content-Type': 'image/png' });

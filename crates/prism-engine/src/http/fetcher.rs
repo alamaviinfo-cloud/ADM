@@ -107,7 +107,7 @@ pub(crate) fn error_chain(e: &dyn std::error::Error) -> String {
 }
 
 /// Prism's own name, for servers that refuse a browser's.
-const OWN_NAME: &str = concat!("Prism/", env!("CARGO_PKG_VERSION"));
+const OWN_NAME: &str = concat!("ADM/", env!("CARGO_PKG_VERSION"));
 
 fn map_send_error(e: reqwest::Error) -> FetchError {
     if e.is_timeout() {
@@ -668,6 +668,12 @@ impl HttpFetcher {
                 && e1 != e2
                 // Another upload of the same file: same size, same hash of the whole file (#201).
                 && (v.content_md5.is_none() || super::whole_file_md5(resp.headers()) != v.content_md5)
+                // arXiv gives every part an ETag of its own. The same size, last changed at the
+                // same moment: the same file.
+                && (total.is_none()
+                    || total != v.total
+                    || v.last_modified.is_none()
+                    || header_string(resp.headers(), header::LAST_MODIFIED) != v.last_modified)
             {
                 return Err(FetchError::fatal(EngineError::ValidatorMismatch));
             }

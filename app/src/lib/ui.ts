@@ -4,6 +4,7 @@
 import { create } from "zustand";
 import type { ColumnKey } from "./columns";
 import { t } from "./i18n";
+import { SIDE_DEFAULT } from "./motion";
 import type { Category } from "./types";
 
 export type Sheet =
@@ -66,11 +67,15 @@ interface Persisted {
   bottomHeight: number;
   /** The sidebar as a narrow icon rail (#239). */
   sidebarCollapsed: boolean;
+  /** Its width while it isn't a rail. `clampSide` keeps it within what a window has room for. */
+  sidebarWidth: number;
+  /** The activity column on the right (wide windows only). */
+  activityOpen: boolean;
   widths: Partial<Record<ColumnKey, number>>;
 }
 
 function load(): Persisted {
-  const fallback: Persisted = { bottomOpen: true, bottomTab: "connections", bottomHeight: 248, sidebarCollapsed: false, widths: {} };
+  const fallback: Persisted = { bottomOpen: true, bottomTab: "connections", bottomHeight: 248, sidebarCollapsed: false, sidebarWidth: SIDE_DEFAULT, activityOpen: true, widths: {} };
   try {
     return { ...fallback, ...JSON.parse(localStorage.getItem(LS) ?? "{}") };
   } catch {
@@ -108,12 +113,14 @@ interface UiState extends Persisted {
   focusSearch: () => void;
   setBottom: (p: Partial<Pick<Persisted, "bottomOpen" | "bottomTab" | "bottomHeight">>) => void;
   setSidebarCollapsed: (v: boolean) => void;
+  setSidebarWidth: (w: number) => void;
+  setActivityOpen: (v: boolean) => void;
   setWidths: (widths: Partial<Record<ColumnKey, number>>) => void;
   setDragOver: (v: boolean) => void;
   dismissToast: (id: number) => void;
 }
 
-const persisted = (s: UiState): Persisted => ({ bottomOpen: s.bottomOpen, bottomTab: s.bottomTab, bottomHeight: s.bottomHeight, sidebarCollapsed: s.sidebarCollapsed, widths: s.widths });
+const persisted = (s: UiState): Persisted => ({ bottomOpen: s.bottomOpen, bottomTab: s.bottomTab, bottomHeight: s.bottomHeight, sidebarCollapsed: s.sidebarCollapsed, sidebarWidth: s.sidebarWidth, activityOpen: s.activityOpen, widths: s.widths });
 let nextMenuId = 0;
 
 export const useUi = create<UiState>((set, get) => ({
@@ -140,6 +147,14 @@ export const useUi = create<UiState>((set, get) => ({
   },
   setSidebarCollapsed: (sidebarCollapsed) => {
     set({ sidebarCollapsed });
+    save(persisted(get()));
+  },
+  setSidebarWidth: (sidebarWidth) => {
+    set({ sidebarWidth });
+    save(persisted(get()));
+  },
+  setActivityOpen: (activityOpen) => {
+    set({ activityOpen });
     save(persisted(get()));
   },
   setWidths: (widths) => {

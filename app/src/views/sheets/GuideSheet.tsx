@@ -4,6 +4,7 @@ import { LanguageGlobe } from "../../components/LanguageGlobe";
 import { Modal } from "../../components/Modal";
 import { Row, Segmented, Select, Switch } from "../../components/Controls";
 import { Icon, type IconName } from "../../design/icons";
+import { HAS_ANNOUNCEMENTS } from "../../lib/brand";
 import { type DeepPartial, patchSettings } from "../../lib/actions";
 import { api } from "../../lib/api";
 import { getLocale, LANGUAGES, t, tk } from "../../lib/i18n";
@@ -639,12 +640,12 @@ function Windows({ draft, set }: { draft: Draft; set: (p: Patch) => void }) {
           onChange={(v) => set({ general: { closeToTray: v } })}
         />
         <Toggle title={t("Watch the clipboard for links")} value={draft.s.clipboard.monitor} onChange={(v) => set({ clipboard: { monitor: v } })} />
-        <Toggle
+        {HAS_ANNOUNCEMENTS && <Toggle
           title={t("Show announcements")}
           hint={t("Now and then, news from Prism's authors, like a new community or a survey. Prism downloads one small file from GitHub for them and sends nothing about you.")}
           value={draft.s.announcements?.enabled ?? true}
           onChange={(v) => set({ announcements: { enabled: v } })}
-        />
+        />}
       </Card>
     </>
   );

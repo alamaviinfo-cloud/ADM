@@ -2,11 +2,14 @@
 
 import { inTauri } from "./api";
 
-/** Prism on GitHub. */
-export const REPO_URL = "https://github.com/FortoGraphy/prism-download-manager";
+/** ADM on GitHub. */
+export const REPO_URL = "https://github.com/alamaviinfo-cloud/ADM";
 
-/** The invitation to the Prism server on Discord (it doesn't run out). */
-export const DISCORD_URL = "https://discord.gg/ftQqvC27PB";
+/** The project ADM is built on (MIT). */
+export const PRISM_URL = "https://github.com/FortoGraphy/prism-download-manager";
+
+/** The invitation to ADM's server on Discord, once there is one. */
+export const DISCORD_URL: string | null = null;
 
 export async function openUrl(url: string) {
   if (inTauri) {

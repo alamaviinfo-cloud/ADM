@@ -1,12 +1,12 @@
 // When Prism looks for a new version by itself (the manual "Check for updates" is separate).
 
 export const FIRST_CHECK_MS = 5_000;
-export const EVERY_MS = 60 * 60 * 1000;
+export const EVERY_MS = 24 * 60 * 60 * 1000;
 /**
  * Coming back to the window checks again when the last check is older than this: timers stall
  * while the computer sleeps or Prism sits in the tray.
  */
-export const ON_RETURN_MS = 30 * 60 * 1000;
+export const ON_RETURN_MS = 12 * 60 * 60 * 1000;
 
 export interface ScheduleEnv {
   now(): number;

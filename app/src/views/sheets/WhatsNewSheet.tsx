@@ -1,9 +1,10 @@
 import { useEffect } from "react";
-import { BrandTile } from "../../components/LogoMark";
+import { AdmMark } from "../../components/AdmMark";
 import { Icon, type IconName } from "../../design/icons";
 import { patchSettings } from "../../lib/actions";
 import { api } from "../../lib/api";
 import { getLanguage, t, tk } from "../../lib/i18n";
+import { EXTENSION_STORE_URL } from "../../lib/brand";
 import { openUrl, REPO_URL } from "../../lib/links";
 import { openSend, openTools } from "../../lib/tools";
 import { useApp } from "../../lib/store";
@@ -28,6 +29,7 @@ type Change = {
  * where they're shown; `since` is the version that brought it; `credit` is the contributor's handle.
  */
 const CHANGES: Change[] = [
+  // From Prism, which ADM is built on: 1.4.4 and 1.4.3
   {
     since: "1.4.4",
     icon: "power",
@@ -98,7 +100,32 @@ const CHANGES: Change[] = [
     action: "language",
     credit: "jason7773",
   },
-  // 1.4.2
+  // ADM's own
+  {
+    since: "1.4.2",
+    icon: "sun",
+    title: tk("A new look"),
+    body: tk("Light glass, soft colors and a new logo."),
+  },
+  {
+    since: "1.4.2",
+    icon: "video",
+    title: tk("The drop on videos"),
+    body: tk("Point at a video, then pick its quality, only the sound, or just a part of it."),
+  },
+  {
+    since: "1.4.2",
+    icon: "puzzle",
+    title: tk("Easier to add to your browser"),
+    body: tk("Drag one card onto the browser's page. From then on the extension updates with the app."),
+  },
+  {
+    since: "1.4.2",
+    icon: "bolt",
+    title: tk("A steadier engine"),
+    body: tk("Fast and slow connections now finish together, and servers that limit connections get far fewer requests."),
+  },
+  // From Prism 1.4.2
   {
     since: "1.4.2",
     icon: "torrent",
@@ -150,12 +177,6 @@ const CHANGES: Change[] = [
     icon: "check",
     title: tk("Nothing lost when Prism closes"),
     body: tk("Running downloads are saved also when you log out, shut down or the system closes Prism."),
-  },
-  {
-    since: "1.4.1",
-    icon: "star",
-    title: tk("Prism on Discord"),
-    body: tk("Questions, ideas and news. The link is below About Prism in Settings."),
   },
   // 1.4.0
   {
@@ -212,7 +233,7 @@ export function WhatsNewSheet() {
   return (
     <div className="whatsnew">
       <header className="whatsnew__head">
-        <BrandTile size={52} />
+        <AdmMark size={52} />
         <div>
           <h2>{t("Prism {version} is here", { version })}</h2>
           <p className="text-secondary">{t("Sleep at the end, TS and MKV as MP4, torrents without a folder and a tidier list.")}</p>
@@ -223,10 +244,10 @@ export function WhatsNewSheet() {
         <div className="whatsnew__storehead">
           <Icon name="puzzle" size={18} className="text-accent" />
           <div>
-            <b>{t("Add Prism to your browser in one click")}</b>
-            <div className="t-small text-secondary">
+            <b>{EXTENSION_STORE_URL ? t("Add Prism to your browser in one click") : t("Install the extension")}</b>
+            {EXTENSION_STORE_URL && <div className="t-small text-secondary">
               {t("From the Chrome Web Store, for Chrome, Edge, Brave, Opera, Vivaldi and Helium. It updates by itself, so there's nothing to reload after a Prism update.")}
-            </div>
+            </div>}
           </div>
         </div>
         {fromStore ? (

@@ -30,6 +30,11 @@ export function useViewTitle(): string {
     switch (v.kind) {
       case "all":
         return t("All downloads");
+      case "hub":
+        return t("Discover");
+      case "addons":
+      case "addon":
+        return t("Add-ons");
       case "trash":
         return t("Trash");
       case "status":

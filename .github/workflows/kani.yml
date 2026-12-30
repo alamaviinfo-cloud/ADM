@@ -1,10 +1,8 @@
 name: Kani proofs
 
 # Bounded proofs of the video index decoders and the segment table (`#[cfg(kani)]` harnesses).
-# Not part of CI: a run takes several minutes and up to 4 GB, so it runs weekly and by hand.
+# Not part of CI: a run takes several minutes and up to 4 GB, so it is started by hand.
 on:
-  schedule:
-    - cron: "17 3 * * 1"
   workflow_dispatch:
 
 permissions:

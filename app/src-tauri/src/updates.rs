@@ -53,7 +53,7 @@ const QUARANTINED: &str = "macOS runs Prism from a read-only copy, although it i
 
 /// What to say when Prism can't replace itself on a Mac.
 fn read_only() -> &'static str {
-    if cfg!(target_os = "macos") && std::path::Path::new("/Applications/Prism.app").exists() {
+    if cfg!(target_os = "macos") && std::path::Path::new("/Applications/ADM.app").exists() {
         QUARANTINED
     } else {
         READ_ONLY
@@ -70,17 +70,41 @@ fn install_error(e: &str) -> String {
     format!("Install failed: {e}")
 }
 
-/// Where the updater looks for `latest.json` (tauri.conf.json); its host decides whether the
-/// bypass list applies.
-const UPDATE_ENDPOINT: &str =
-    "https://github.com/FortoGraphy/prism-download-manager/releases/latest/download/latest.json";
+/// Where the updater looks for `latest.json`, out of tauri.conf.json (`plugins.updater`): the only
+/// place that names the address and the public half of ADM's signing key. Without either there is
+/// nothing to update from, and nothing is asked.
+fn endpoint(app: &AppHandle) -> Option<String> {
+    endpoint_in(app.config().plugins.0.get("updater")?)
+}
+
+fn endpoint_in(updater: &serde_json::Value) -> Option<String> {
+    let text = |v: &serde_json::Value| v.as_str().filter(|s| !s.is_empty()).map(String::from);
+    text(updater.get("pubkey")?)?;
+    text(updater.get("endpoints")?.get(0)?)
+}
+
+/// The page with every release, for the buttons that open it; `None`: this ADM has no updates.
+#[tauri::command]
+pub fn update_source(app: AppHandle) -> Option<String> {
+    // The Store installs updates itself.
+    if crate::packaged::is_packaged() {
+        return None;
+    }
+    endpoint(&app).map(|e| page_of(&e))
+}
+
+fn page_of(endpoint: &str) -> String {
+    let page = endpoint.trim_end_matches("/latest.json");
+    page.trim_end_matches("/latest/download").to_string()
+}
 
 /// The updater, through the proxy set in Settings › Proxy (#381). Without one it keeps its
 /// own behaviour: the system proxy.
 fn updater(app: &AppHandle) -> Result<tauri_plugin_updater::Updater, String> {
+    let endpoint = endpoint(app).ok_or("ADM has no releases to update from yet.")?;
     let mut builder = app.updater_builder();
     if let Some(core) = app.try_state::<Core>()
-        && let Some(proxy) = core.proxy_url_for(UPDATE_ENDPOINT)
+        && let Some(proxy) = core.proxy_url_for(&endpoint)
     {
         match url::Url::parse(&proxy) {
             Ok(url) => builder = builder.proxy(url),
@@ -93,7 +117,7 @@ fn updater(app: &AppHandle) -> Result<tauri_plugin_updater::Updater, String> {
 #[tauri::command]
 pub async fn check_update(app: AppHandle) -> CmdResult<Option<UpdateInfo>> {
     // The Store installs updates itself: never offer a download from GitHub there.
-    if crate::packaged::is_packaged() {
+    if endpoint(&app).is_none() || crate::packaged::is_packaged() {
         return Ok(None);
     }
     let update = updater(&app)?.check().await.map_err(|e| {
@@ -220,5 +244,64 @@ async fn shutdown_for_restart(app: &AppHandle) {
     crate::QUITTING.store(true, Ordering::SeqCst);
     if let Some(core) = app.try_state::<Core>() {
         core.shutdown_for_restart().await;
+    }
+}
+
+/// A build made to try updates (`ADM_TRY_UPDATE` set while compiling, see scripts/try-update.py)
+/// installs one as soon as `try-update` appears in its data folder, on systems where nobody can
+/// press the button. No release is built this way.
+pub fn try_when_asked(app: &AppHandle) {
+    if option_env!("ADM_TRY_UPDATE").is_none() {
+        return;
+    }
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        let version = app.package_info().version.to_string();
+        tracing::info!("trying updates: this is version {version}");
+        let asked = prism_core::paths::data_dir().join("try-update");
+        loop {
+            tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+            if std::fs::remove_file(&asked).is_ok()
+                && let Err(e) = install_update(app.clone()).await
+            {
+                tracing::info!("trying updates: refused: {e}");
+            }
+        }
+    });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn updates_need_an_address_and_a_key() {
+        let at = "https://github.com/a/b/releases/latest/download/latest.json";
+        let own = json!({"pubkey": "k", "endpoints": [at]});
+        assert_eq!(endpoint_in(&own).as_deref(), Some(at));
+        for less in [
+            json!({"pubkey": "", "endpoints": [at]}),
+            json!({"pubkey": "k", "endpoints": []}),
+            json!({"pubkey": "k", "endpoints": [""]}),
+            json!({"endpoints": [at]}),
+        ] {
+            assert!(endpoint_in(&less).is_none(), "{less}");
+        }
+        assert_eq!(page_of(at), "https://github.com/a/b/releases");
+    }
+
+    /// The app never takes Prism's releases, nor a signature that doesn't say its version.
+    #[test]
+    fn the_config_leads_to_adm_alone() {
+        let conf: serde_json::Value =
+            serde_json::from_str(include_str!("../tauri.conf.json")).unwrap();
+        let updater = &conf["plugins"]["updater"];
+        assert_eq!(updater["requireSignedVersion"], true);
+        assert!(updater.get("dangerousInsecureTransportProtocol").is_none());
+        for e in updater["endpoints"].as_array().unwrap() {
+            let own = "https://github.com/alamaviinfo-cloud/";
+            assert!(e.as_str().unwrap().starts_with(own), "{e}");
+        }
     }
 }

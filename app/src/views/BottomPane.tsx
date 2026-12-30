@@ -1,3 +1,4 @@
+import { AnimatePresence, motion } from "motion/react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { IconButton } from "../components/IconButton";
 import { useItemDetails } from "../components/useItemDetails";
@@ -6,7 +7,9 @@ import { Icon } from "../design/icons";
 import { actions } from "../lib/actions";
 import { formatBytes, formatClock, formatDate, formatDuration, formatSpeed } from "../lib/format";
 import { t, tk } from "../lib/i18n";
+import { PANEL } from "../lib/motion";
 import { fullPath } from "../lib/paths";
+import { canWatch, usePlayer, watch } from "../lib/player";
 import { connectionsUnknown, displayName, progressOf, statusView } from "../lib/present";
 import { Ring } from "../lib/ring";
 import { useApp, useCategoriesShown } from "../lib/store";
@@ -25,11 +28,24 @@ const TABS = [
 /** Collapsible pane under the list showing the focused download (C-style engineering view). */
 export function BottomPane() {
   const open = useUi((s) => s.bottomOpen);
+  const focus = useApp((s) => s.selection[s.selection.length - 1] ?? null);
+  const there = useApp((s) => !!focus && !!s.items[focus]);
+  // The pane only appears for a selection; with nothing selected the list gets the room.
+  return <AnimatePresence initial={false}>{open && focus && there && <Pane key="pane" id={focus} />}</AnimatePresence>;
+}
+
+function Pane({ id }: { id: string }) {
   const tab = useUi((s) => s.bottomTab);
   const height = useUi((s) => s.bottomHeight);
-  const focus = useApp((s) => s.selection[s.selection.length - 1] ?? null);
-  const item = useApp((s) => (focus ? s.items[focus] : undefined));
-  const details = useItemDetails(item && item.status !== "completed" ? focus : null, 500, open);
+  const [resizing, setResizing] = useState(false);
+  const player = usePlayer((s) => !!s.info?.supported);
+  const watchNow = useApp((s) => !!s.items[id] && canWatch(s.items[id], !!s.missing[id], s.progress[id]));
+  // Sliding away, it still shows the download it was about, which may just have been deleted.
+  const current = useApp((s) => s.items[id]);
+  const last = useRef(current);
+  if (current) last.current = current;
+  const item = last.current;
+  const details = useItemDetails(current && current.status !== "completed" ? id : null, 500, true);
 
   const startResize = (e: React.PointerEvent) => {
     e.preventDefault();
@@ -41,48 +57,52 @@ export function BottomPane() {
       window.removeEventListener("pointermove", move);
       window.removeEventListener("pointerup", up);
       document.body.classList.remove("is-resizing-v");
+      setResizing(false);
     };
     document.body.classList.add("is-resizing-v");
+    setResizing(true);
     window.addEventListener("pointermove", move);
     window.addEventListener("pointerup", up);
   };
 
-  // The pane only appears for a selection; with nothing selected the list gets the room.
-  if (!open || !item) return null;
+  if (!item) return null;
   return (
-    <section className="pane" aria-label={t("Selected download")}>
-      <div className="pane__resize" onPointerDown={startResize} aria-hidden="true" />
-      <div className="pane__tabs" role="tablist">
-        {TABS.map((x) => (
-          <button key={x.id} type="button" role="tab" aria-selected={tab === x.id} className={`pane__tab${tab === x.id ? " on" : ""}`} onClick={() => useUi.getState().setBottom({ bottomTab: x.id })}>
-            {x.id === "connections" && item.kind === "torrent" ? t("Peers") : t(x.label)}
-          </button>
-        ))}
-        <span className="spacer" />
-        <span className="pane__file">
-          <span className="ellipsis">{item.fileName}</span>
-          {details?.torrent ? (
-            <span className="badge badge--accent">
-              {t("Peers")} {details.torrent.peers.length}
-              {(details.torrent.known ?? 0) > details.torrent.peers.length ? ` (${details.torrent.known})` : ""}
-            </span>
-          ) : details?.segments.length ? (
-            <span className="badge badge--accent">{t("{count} conn", { count: details.segments.filter((s) => s.state === "active").length })}</span>
-          ) : null}
-        </span>
-        <IconButton icon="external" size={15} label={t("Open details window")} onClick={() => actions.details(item.id)} />
-        <IconButton icon="chevron-down" size={15} label={t("Hide pane")} onClick={() => useUi.getState().setBottom({ bottomOpen: false })} />
-      </div>
-      <div className="pane__body">
-        {tab === "connections" ? (
-          <ConnectionsTab details={details} done={item.status === "completed"} />
-        ) : tab === "speed" ? (
-          <SpeedTab details={details} id={item.id} />
-        ) : (
-          <InfoTab id={item.id} />
-        )}
-      </div>
-    </section>
+    <motion.div className="pane-slide" initial={{ height: 0 }} animate={{ height }} exit={{ height: 0 }} transition={resizing ? { duration: 0 } : PANEL}>
+      <section className="pane" style={{ ["--bottom-h" as string]: `${height}px` }} aria-label={t("Selected download")}>
+        <div className="pane__resize" onPointerDown={startResize} aria-hidden="true" />
+        <div className="pane__tabs" role="tablist">
+          {TABS.map((x) => (
+            <button key={x.id} type="button" role="tab" aria-selected={tab === x.id} className={`pane__tab${tab === x.id ? " on" : ""}`} onClick={() => useUi.getState().setBottom({ bottomTab: x.id })}>
+              {x.id === "connections" && item.kind === "torrent" ? t("Peers") : t(x.label)}
+            </button>
+          ))}
+          <span className="spacer" />
+          <span className="pane__file">
+            <span className="ellipsis">{item.fileName}</span>
+            {details?.torrent ? (
+              <span className="badge badge--accent">
+                {t("Peers")} {details.torrent.peers.length}
+                {(details.torrent.known ?? 0) > details.torrent.peers.length ? ` (${details.torrent.known})` : ""}
+              </span>
+            ) : details?.segments.length ? (
+              <span className="badge badge--accent">{t("{count} conn", { count: details.segments.filter((s) => s.state === "active").length })}</span>
+            ) : null}
+          </span>
+          {player && watchNow && <IconButton icon="play" size={15} label={t("Watch")} onClick={() => void watch(item.id)} />}
+          <IconButton icon="external" size={15} label={t("Open details window")} onClick={() => actions.details(item.id)} />
+          <IconButton icon="chevron-down" size={15} label={t("Hide pane")} onClick={() => useUi.getState().setBottom({ bottomOpen: false })} />
+        </div>
+        <div className="pane__body">
+          {tab === "connections" ? (
+            <ConnectionsTab details={details} done={item.status === "completed"} />
+          ) : tab === "speed" ? (
+            <SpeedTab details={details} id={item.id} />
+          ) : (
+            <InfoTab id={item.id} />
+          )}
+        </div>
+      </section>
+    </motion.div>
   );
 }
 
@@ -167,7 +187,7 @@ function InfoTab({ id }: { id: string }) {
   const p = progressOf(item, progress);
   // [label, value, text to copy, the value is a web page to open (#224)]
   // A file from another device (Prism Send) has no address, resume or queue of its own.
-  const received = item.kind === "received";
+  const received = item.kind === "received" && !item.url;
   const took = !received && item.finishedAt && item.lastTryAt ? (item.finishedAt - item.lastTryAt) / 1000 : 0;
   const rows: [string, ReactNode, string?, boolean?][] = [
     ...(received ? ([[t("Received from"), item.media?.title ?? "—"]] as [string, ReactNode][]) : ([[t("Address"), item.url, item.url]] as [string, ReactNode, string][])),

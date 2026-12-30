@@ -1,4 +1,4 @@
-//! `prism-native-host` — started by browsers through native messaging, or by
+//! `adm-native-host` — started by browsers through native messaging, or by
 //! the installer/app with `register` / `unregister` / `status`.
 
 use prism_native_host::args::{self, Invocation};
@@ -36,7 +36,7 @@ fn main() -> ExitCode {
             ExitCode::SUCCESS
         }
         Invocation::Version => {
-            println!("prism-native-host {}", prism_native_host::VERSION);
+            println!("adm-native-host {}", prism_native_host::VERSION);
             ExitCode::SUCCESS
         }
         Invocation::Register(r) => {

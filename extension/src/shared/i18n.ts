@@ -1,5 +1,6 @@
 import english from '../../static/_locales/en/messages.json';
 import japanese from '../../static/_locales/ja/messages.json';
+import turkish from '../../static/_locales/tr/messages.json';
 import persian from '../../static/_locales/fa/messages.json';
 import { api } from './api';
 import { STATE_KEY } from './settings';
@@ -14,10 +15,10 @@ import { STATE_KEY } from './settings';
 type Message = keyof typeof english;
 type Catalog = Record<string, { message: string }>;
 
-export const EXTENSION_LANGUAGES = ['en', 'ja', 'fa'] as const;
+export const EXTENSION_LANGUAGES = ['en', 'ja', 'fa', 'tr'] as const;
 export type ExtensionLanguage = (typeof EXTENSION_LANGUAGES)[number];
 
-export const CATALOGS: Record<ExtensionLanguage, Catalog> = { en: english, ja: japanese, fa: persian };
+export const CATALOGS: Record<ExtensionLanguage, Catalog> = { en: english, ja: japanese, fa: persian, tr: turkish };
 
 /** Written right to left: the pages mirror (`<html dir="rtl">`). */
 const RTL: readonly ExtensionLanguage[] = ['fa'];
@@ -102,6 +103,12 @@ export function t(key: Message, substitutions?: string | string[]): string {
   const values = typeof substitutions === 'string' ? [substitutions] : (substitutions ?? []);
   const text = (CATALOGS[current][key] ?? english[key]).message;
   return text.replace(/\$value(\d+)\$/g, (_, index: string) => values[Number(index) - 1] ?? '');
+}
+
+/** `34%`, in Turkish `%34`. */
+export function percent(n: number): string {
+  const whole = Math.floor(n);
+  return current === 'tr' ? `%${whole}` : `${whole}%`;
 }
 
 export function setDocumentLanguage(): void {

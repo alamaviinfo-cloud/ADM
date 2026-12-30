@@ -644,7 +644,7 @@ function DeviceRow({ device: d, presets, selected, onToggle }: { device: SendDev
       <div className="sdevice__txt">
         <b className="ellipsis">{d.alias}</b>
         <small className="ellipsis">
-          {d.prism ? "Prism" : (d.model ?? t("Device"))} · {d.ip}
+          {d.model ?? (d.prism ? "Prism" : t("Device"))} · {d.ip}
         </small>
       </div>
       <span className="sdevice__end">

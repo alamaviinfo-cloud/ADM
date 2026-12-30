@@ -27,6 +27,14 @@ export function ProgressBar({ value, state, size, label }: { value: number | nul
   );
 }
 
+/** The check of a download that has just finished: the ring closes, then the tick is drawn. */
+export const DrawnCheck = ({ size }: { size: number }) => (
+  <svg className="icon drawncheck" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <circle cx="12" cy="12" r="9" pathLength={1} transform="rotate(-90 12 12)" />
+    <path d="M8 12.25l2.75 2.75L16 9.5" pathLength={1} />
+  </svg>
+);
+
 /** 28 px type tile, or a 44×28 thumbnail for media with artwork. */
 export const FileTile = memo(function FileTile({ item, size = 28, thumbWidth = 44 }: { item: Pick<DownloadItem, "fileName" | "kind" | "category" | "media">; size?: number; thumbWidth?: number }) {
   const thumb = item.media?.thumbnail;

@@ -6,7 +6,9 @@ import { filenameFromUrl, isHandoffUrl, isMagnetUrl } from '../shared/rules';
 import { showUnreachable } from './badge';
 import { collectAndSend } from './collect';
 import { actionTimeout, cookieHeaderFor, userAgent } from './context';
+import { freezePage } from './freeze';
 import { native } from './native';
+import { inBrowser, watch } from './refused';
 
 type Ctx = chrome.contextMenus.ContextType;
 
@@ -16,6 +18,7 @@ const items = (): Array<{ id: string; title: string; contexts: Ctx[] }> => [
   { id: 'prism-selection', title: t('downloadSelectionWithPrism'), contexts: ['selection'] as Ctx[] },
   { id: 'prism-all-links', title: t('downloadAllLinksWithPrism'), contexts: ['page', 'selection'] as Ctx[] },
   { id: 'prism-all-images', title: t('downloadAllImagesWithPrism'), contexts: ['page', 'image'] as Ctx[] },
+  { id: 'adm-freeze', title: t('freezePage'), contexts: ['page'] as Ctx[] },
   { id: 'prism-all-videos', title: t('downloadAllVideosWithPrism'), contexts: ['page', 'video', 'audio'] as Ctx[] },
 ];
 
@@ -29,9 +32,9 @@ export async function createMenus(): Promise<void> {
   }
 }
 
-export async function sendSingleLink(url: string, referrer: string | undefined, tab: chrome.tabs.Tab | undefined, source: DownloadRequest['source']): Promise<void> {
+export async function sendSingleLink(url: string, referrer: string | undefined, tab: chrome.tabs.Tab | undefined, source: DownloadRequest['source'], name?: string): Promise<void> {
   const incognito = !!tab?.incognito;
-  const filename = filenameFromUrl(url);
+  const filename = name ?? filenameFromUrl(url);
   const msg: DownloadRequest = {
     type: 'download',
     url,
@@ -45,7 +48,13 @@ export async function sendSingleLink(url: string, referrer: string | undefined, 
     incognito,
     source,
   };
-  await native.request(msg, { timeoutMs: actionTimeout() });
+  const at = Date.now();
+  const reply = await native.request(msg, { timeoutMs: actionTimeout() });
+  if (incognito) return;
+  const file = { url, ...(filename ? { filename } : {}), ...(tab?.id !== undefined ? { tabId: tab.id } : {}) };
+  // The app tried the link and was turned away at once, or is turned away later.
+  if (reply.accepted === false && reply.reason === 'browserOnly') await inBrowser([file]);
+  else watch([file], at);
 }
 
 /**
@@ -87,6 +96,9 @@ export async function handleMenuClick(info: chrome.contextMenus.OnClickData, tab
     }
     case 'prism-selection':
       if (tabId !== undefined) await collectAndSend(tabId, 'selection', info.frameId);
+      break;
+    case 'adm-freeze':
+      if (tabId !== undefined) await freezePage(tabId);
       break;
     case 'prism-all-links':
       if (tabId !== undefined) await collectAndSend(tabId, 'links');

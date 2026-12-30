@@ -30,10 +30,11 @@ export const MOCK_VARIANTS = [
   { index: 2, url: 'v720.m3u8', bandwidth: 2000000, width: 1280, height: 720 },
 ];
 
-function reply(msg) {
+/** The app's list as the extension sees it; a test fills it (`app.list`). */
+function reply(msg, list) {
   switch (msg.type) {
     case 'hello':
-      return { ok: true, app: { name: 'Prism', version: '0.0.0-mock' }, protocol: 1, settings: MOCK_SETTINGS };
+      return { ok: true, app: { name: 'Prism', version: '0.0.0-mock' }, protocol: 1, settings: MOCK_SETTINGS, language: 'en', features: ['downloads', 'picked', 'parts', 'freeze', 'sources'] };
     case 'status':
       return { ok: true, app: { name: 'Prism', version: '0.0.0-mock' }, captureEnabled: true };
     case 'download':
@@ -43,11 +44,32 @@ function reply(msg) {
     case 'video':
       return { ok: true, accepted: true };
     case 'probeVideo':
+      // LinkedIn as someone signed out: nothing to read, the menu falls back to the video's own files.
+      if (/^https:\/\/www\.linkedin\.com\//.test(msg.pageUrl)) return { ok: false, error: { code: 'not_a_video_page', message: 'no video here' } };
       return { ok: true, title: 'Mock video', formats: MOCK_FORMATS };
     case 'probeStream':
       return { ok: true, variants: MOCK_VARIANTS.map((v) => ({ ...v, url: new URL(v.url, msg.url).href })) };
+    case 'sourceHas':
+      return { ok: true, source: msg.pageUrl.includes('/feed') ? { name: 'Feed', added: true, browser: false } : null };
+    case 'sourceLook':
+    case 'sourceTeach': {
+      const url = new URL(msg.pageUrl);
+      const at = `${url.origin}/gallery.html?s=word`;
+      const examples = msg.type === 'sourceTeach' ? ['The clicked one', 'Another'] : ['<img src=x onerror=alert(1)>', 'Menu entry'];
+      return { ok: true, step: 'found', offers: [{ draft: `draft-${msg.type}`, source: { name: url.hostname, hosts: [url.hostname] }, examples, at, files: true, local: false, again: false }] };
+    }
+    case 'sourceAdd':
+      return { ok: true, source: { name: 'Site', added: true, browser: false } };
+    case 'freeze':
     case 'open':
+    case 'downloadAction':
       return { ok: true };
+    case 'downloads': {
+      const on = list.filter((d) => d.status !== 'completed');
+      return { ok: true, total: on.length, speed: on.reduce((n, d) => n + (d.speed ?? 0), 0), downloads: on.map(({ url: _, ...d }) => d) };
+    }
+    case 'known':
+      return { ok: true, known: Object.fromEntries(list.filter((d) => msg.urls.includes(d.url)).map(({ url, ...d }) => [url, d])) };
     default:
       return { ok: false, error: { code: 'unknown_type', message: `unknown message type ${msg.type}` } };
   }
@@ -56,6 +78,7 @@ function reply(msg) {
 export async function startMockApp(dataDir) {
   const token = randomBytes(32).toString('hex');
   const messages = [];
+  const list = [];
   const waiters = [];
   const server = createServer((req, res) => {
     const send = (status, body) => {
@@ -89,7 +112,7 @@ export async function startMockApp(dataDir) {
       const slow = msg.type === 'probeVideo' && String(msg.pageUrl).endsWith('/status/333');
       // A manifest server that hangs: the video menu must not wait for it.
       const hung = msg.type === 'probeStream' && String(msg.url).includes('/slow/');
-      setTimeout(() => send(200, reply(msg)), hung ? 10000 : slow ? 2000 : 0);
+      setTimeout(() => send(200, reply(msg, list)), hung ? 10000 : slow ? 2000 : 0);
     });
   });
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
@@ -101,6 +124,7 @@ export async function startMockApp(dataDir) {
     port,
     token,
     messages,
+    list,
     /** Resolves with the first (already received or future) message matching `pred`. */
     waitFor(pred, timeoutMs = 5000, { since = 0 } = {}) {
       const hit = messages.find((m) => m.receivedAt >= since && pred(m.msg));

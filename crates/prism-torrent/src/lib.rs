@@ -260,7 +260,7 @@ impl TorrentEngine {
             persistence: Some(SessionPersistenceConfig::Json {
                 folder: Some(state_dir.to_path_buf()),
             }),
-            client_name_and_version: Some(format!("Prism/{}", env!("CARGO_PKG_VERSION"))),
+            client_name_and_version: Some(format!("ADM/{}", env!("CARGO_PKG_VERSION"))),
             ..Default::default()
         };
         let listener = |port| ListenerOptions {

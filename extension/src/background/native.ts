@@ -101,7 +101,7 @@ export class NativeClient {
         reply = await this.viaOneShot(envelope, timeoutMs);
       }
       if (reply.ok === false) {
-        throw new NativeError(reply.error?.code ?? 'app_error', reply.error?.message ?? 'request failed');
+        throw new NativeError(reply.error?.code ?? 'app_error', (reply.error?.message ?? 'request failed').replace(/\bPrism\b/g, 'ADM'));
       }
       this.emit(true, undefined, reply);
       return reply as unknown as ReplyMap[K];

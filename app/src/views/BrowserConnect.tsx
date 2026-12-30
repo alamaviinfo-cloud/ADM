@@ -1,15 +1,18 @@
 import { AnimatePresence, motion } from "motion/react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { CAN_DRAG_EXTENSION, ExtensionCard } from "../components/ExtensionCard";
 import { Icon, type IconName } from "../design/icons";
+import { EXTENSION_STORE_URL, FIREFOX_ADDON_URL } from "../lib/brand";
 import { api, type BrowserIntegration, type IntegrationStatus } from "../lib/api";
-import { t, tr } from "../lib/i18n";
+import { browserLabels } from "../lib/browserLabels";
+import { getLanguage, t, tr } from "../lib/i18n";
 import { useApp } from "../lib/store";
-import { toast } from "../lib/ui";
+import { attempt, toast } from "../lib/ui";
 import { copyText } from "../lib/win";
 
 /** Browsers the guide offers, in display order (ids match `prism_native_host::Browser::id`). */
 const ORDER = ["chrome", "edge", "brave", "opera", "vivaldi", "helium", "thorium", "chromium", "firefox", "zen", "waterfox"] as const;
-const SHORT: Record<string, string> = {
+export const BROWSER_NAMES: Record<string, string> = {
   chrome: "Chrome",
   edge: "Edge",
   brave: "Brave",
@@ -38,10 +41,6 @@ const PAGE: Record<string, string> = {
 /** Firefox-based browsers: Firefox's extension, from Firefox Add-ons. */
 const FIREFOX_FAMILY = ["firefox", "zen", "waterfox"];
 
-/** Prism's extension in the Chrome Web Store: Chrome, Edge, Brave, Opera, Vivaldi, Helium and Chromium install it from there. */
-export const EXTENSION_STORE_URL = "https://chromewebstore.google.com/detail/prism-download-manager/mmcdeiglkbfbicdjboocmhehodogilfl";
-/** Prism's add-on in Firefox Add-ons: Firefox and Zen install it from there. */
-export const FIREFOX_ADDON_URL = "https://addons.mozilla.org/firefox/addon/prism-download-manager/";
 /** The store's install button as each browser labels it (Chrome's label elsewhere). */
 const ADD_LABEL: Record<string, string> = { brave: "Add to Brave", opera: "Add to Opera" };
 
@@ -95,18 +94,21 @@ export function BrowserConnect({ status, connected, hideOwnStatus }: { status: I
   const current = browser ?? (status ? pickDefault(status.browsers) : "chrome");
   const firefox = FIREFOX_FAMILY.includes(current);
   // "Prefer to add it by hand?" (below the store guide): the unpacked extension Prism ships.
-  const [byHand, setByHand] = useState(false);
+  // Without a store page that is the only way.
+  const store = firefox ? FIREFOX_ADDON_URL : EXTENSION_STORE_URL;
+  const [wantsByHand, setByHand] = useState(false);
+  const byHand = wantsByHand || !store;
   const [folder, setFolder] = useState<string | null>(null);
   useEffect(() => {
     if (byHand) void api.extensionFolder(firefox).then(setFolder, () => setFolder(null));
   }, [firefox, byHand]);
   // A Prism extension someone loaded by hand earlier ("Load unpacked"): the store version
   // updates by itself, but the browser won't add it while the old one is still installed.
-  const manual = !firefox && !byHand && status?.extensionInstallType === "development";
+  const manual = !!store && !firefox && !byHand && status?.extensionInstallType === "development";
   // Store steps start after the "remove the copy added by hand" step when that one shows.
   const step = manual ? 1 : 0;
 
-  const name = SHORT[current] ?? current;
+  const name = BROWSER_NAMES[current] ?? current;
   const paste = OS === "mac" ? "⌘ V" : "Ctrl V";
   const openPage = async () => {
     const copied = await copyText(PAGE[current]);
@@ -124,6 +126,20 @@ export function BrowserConnect({ status, connected, hideOwnStatus }: { status: I
       ms: 6000,
     });
   };
+  /** The extensions page in the browser and the small helper window over it. */
+  const startAdding = async () => {
+    let opened = false;
+    try {
+      opened = await api.openExtensionsPage(current);
+    } catch {
+      toast(t("Couldn't open the browser"), { ms: 6000 });
+      return;
+    }
+    if (!opened && (await copyText(PAGE[current]))) {
+      toast(t("Address copied"), { kind: "success", body: t("click the address bar, press {keys} and Enter.", { keys: paste }), ms: 6000 });
+    }
+    if (CAN_DRAG_EXTENSION) void attempt(api.openWindow("connect", current));
+  };
   const openStore = async () => {
     try {
       await api.openExtensionStore(current);
@@ -132,7 +148,7 @@ export function BrowserConnect({ status, connected, hideOwnStatus }: { status: I
     }
   };
   const copyStoreLink = async () => {
-    if (await copyText(firefox ? FIREFOX_ADDON_URL : EXTENSION_STORE_URL)) toast(t("Store link copied"), { kind: "success", ms: 1800 });
+    if (store && (await copyText(store))) toast(t("Store link copied"), { kind: "success", ms: 1800 });
   };
   const addLabel = firefox ? "Add to Firefox" : (ADD_LABEL[current] ?? "Add to Chrome");
   const copyFolder = async () => {
@@ -160,16 +176,151 @@ export function BrowserConnect({ status, connected, hideOwnStatus }: { status: I
         : // "Select Folder" is the system dialog's own button, in the system's language.
           tr("Paste the path into the folder field of the window that opens and press {button}.", { button: <b>Select Folder</b> });
 
+  const labels = browserLabels(getLanguage());
+  const pickFolder = (
+    <>
+      <div className="bstep__txt">
+        <div className="bstep__t">{t("Click “{button}” and choose the Prism folder", { button: labels.loadUnpacked })}</div>
+        <div className="bstep__d">{pasteHint}</div>
+      </div>
+      <FakeButton label={labels.loadUnpacked} />
+      <div className="howto__path bstep__full">
+        <span className="t-mono ellipsis selectable" title={folder ?? undefined}>
+          {folder ?? "…"}
+        </span>
+        <button type="button" className="btn btn--sm" disabled={!folder} onClick={copyFolder}>
+          <Icon name="copy" size={14} /> {t("Copy path")}
+        </button>
+        <button type="button" className="btn btn--sm btn--ghost" disabled={!folder} onClick={() => folder && void api.openPath(folder)}>
+          <Icon name="folder-open" size={14} /> {t("Show")}
+        </button>
+      </div>
+    </>
+  );
+
+  const guide = (
+    <div className={store ? "bconnect__manual" : "bconnect__manual bconnect__manual--only"}>
+      {store && <button type="button" className="disclose" aria-expanded={byHand} onClick={() => setByHand(!byHand)}>
+        <Icon name={byHand ? "chevron-down" : "chevron-right"} size={12} strokeWidth={2.2} /> {t("Prefer to add it by hand?")}
+      </button>}
+      {byHand && firefox && (
+        <>
+          <p className="t-small text-tertiary">{t("{browser} removes a temporary add-on when it restarts; the one from Firefox Add-ons stays and updates itself.", { browser: name })}</p>
+          <ol className="bsteps">
+            <li className="bstep">
+              <span className="bstep__n">1</span>
+              <div className="bstep__txt">
+                <div className="bstep__t">{t("Open the add-ons debugging page")}</div>
+                <div className="bstep__d">
+                  {tr("The button copies {address} and opens {browser} — click its address bar, press {keys} and {enter}.", {
+                    address: <code className="selectable">{PAGE[current]}</code>,
+                    browser: name,
+                    keys: paste.split(" ").map((k, i) => (
+                      <span key={k}>
+                        {i > 0 && " "}
+                        <span className="kbd">{k}</span>
+                      </span>
+                    )),
+                    enter: <span className="kbd">Enter</span>,
+                  })}
+                </div>
+              </div>
+              <button type="button" className="btn btn--sm" onClick={openPage}>
+                <Icon name="copy" size={14} /> {t("Copy & open {browser}", { browser: name })}
+              </button>
+            </li>
+            <li className="bstep">
+              <span className="bstep__n">2</span>
+              <div className="bstep__txt">
+                <div className="bstep__t">{t("Click “{button}”", { button: "Load Temporary Add-on…" })}</div>
+                <div className="bstep__d">{t("It's in the “{section}” section of that page.", { section: `This ${name}` })}</div>
+              </div>
+              <FakeButton label="Load Temporary Add-on…" />
+            </li>
+            <li className="bstep bstep--wide">
+              <span className="bstep__n">3</span>
+              <div className="bstep__txt">
+                <div className="bstep__t">{t("Pick manifest.json in the Prism folder")}</div>
+                <div className="bstep__d">{pasteHint}</div>
+              </div>
+              <div className="howto__path bstep__full">
+                <span className="t-mono ellipsis selectable" title={folder ?? undefined}>
+                  {folder ?? "…"}
+                </span>
+                <button type="button" className="btn btn--sm" disabled={!folder} onClick={copyFolder}>
+                  <Icon name="copy" size={14} /> {t("Copy path")}
+                </button>
+                <button type="button" className="btn btn--sm btn--ghost" disabled={!folder} onClick={() => folder && void api.openPath(folder)}>
+                  <Icon name="folder-open" size={14} /> {t("Show")}
+                </button>
+              </div>
+            </li>
+          </ol>
+        </>
+      )}
+      {byHand && !firefox && (
+        <>
+          <ol className="bsteps">
+            <li className="bstep">
+              <span className="bstep__n">1</span>
+              <div className="bstep__txt">
+                <div className="bstep__t">{t("Open the extensions page")}</div>
+                <div className="bstep__d">
+                  {CAN_DRAG_EXTENSION
+                    ? t("A small helper stays on top of {browser} and shows what to do.", { browser: name })
+                    : tr("The button copies {address} and opens {browser}.", { address: <code className="selectable">{PAGE[current]}</code>, browser: name })}
+                </div>
+              </div>
+              <button type="button" className="btn btn--primary btn--sm" onClick={() => void startAdding()}>
+                <Icon name="browser" size={14} /> {t("Open {browser}", { browser: name })}
+              </button>
+            </li>
+            <li className="bstep">
+              <span className="bstep__n">2</span>
+              <div className="bstep__txt">
+                <div className="bstep__t">{t("Turn on {toggle}", { toggle: labels.developerMode })}</div>
+                <div className="bstep__d">{current === "edge" ? t("The switch is in the left sidebar of the page.") : t("The switch is in the top-right corner of the page.")} {t("Leave it on afterwards, or {browser} turns the extension off.", { browser: name })}</div>
+              </div>
+              <FakeToggle label={labels.developerMode} />
+            </li>
+            {CAN_DRAG_EXTENSION ? (
+              <li className="bstep">
+                <span className="bstep__n">3</span>
+                <div className="bstep__full bstep__card">
+                  <ExtensionCard browser={name} />
+                </div>
+              </li>
+            ) : (
+              <li className="bstep bstep--wide">
+                <span className="bstep__n">3</span>
+                {pickFolder}
+              </li>
+            )}
+          </ol>
+          {CAN_DRAG_EXTENSION && (
+            <details className="bother">
+              <summary>{t("Dragging doesn't work?")}</summary>
+              <div className="bstep bother__body">{pickFolder}</div>
+            </details>
+          )}
+          <p className="t-small text-tertiary">{t("When Prism updates, the extension updates with it.")}</p>
+        </>
+      )}
+    </div>
+  );
+
   return (
     <div className="bconnect">
       <div className="bconnect__pick" role="radiogroup" aria-label={t("Your browser")}>
         {browsers.map((id) => (
           <button key={id} type="button" role="radio" aria-checked={id === current} className={`bchip${id === current ? " on" : ""}`} onClick={() => setBrowser(id)}>
-            <Icon name="browser" size={14} /> {SHORT[id] ?? id}
+            <Icon name="browser" size={14} /> {BROWSER_NAMES[id] ?? id}
           </button>
         ))}
       </div>
 
+      {!store && guide}
+      {store && (
       <ol className="bsteps">
         {manual && (
           <li className="bstep">
@@ -235,6 +386,7 @@ export function BrowserConnect({ status, connected, hideOwnStatus }: { status: I
           </li>
         )}
       </ol>
+      )}
 
       <AnimatePresence mode="wait" initial={false}>
         {hideOwnStatus && connected && !manual ? null : connected && !manual ? (
@@ -264,123 +416,16 @@ export function BrowserConnect({ status, connected, hideOwnStatus }: { status: I
         )}
       </AnimatePresence>
 
-      <div className="bconnect__manual">
-        <button type="button" className="disclose" aria-expanded={byHand} onClick={() => setByHand(!byHand)}>
-          <Icon name={byHand ? "chevron-down" : "chevron-right"} size={12} strokeWidth={2.2} /> {t("Prefer to add it by hand?")}
-        </button>
-        {byHand && firefox && (
-          <>
-            <p className="t-small text-tertiary">{t("{browser} removes a temporary add-on when it restarts; the one from Firefox Add-ons stays and updates itself.", { browser: name })}</p>
-            <ol className="bsteps">
-              <li className="bstep">
-                <span className="bstep__n">1</span>
-                <div className="bstep__txt">
-                  <div className="bstep__t">{t("Open the add-ons debugging page")}</div>
-                  <div className="bstep__d">
-                    {tr("The button copies {address} and opens {browser} — click its address bar, press {keys} and {enter}.", {
-                      address: <code className="selectable">{PAGE[current]}</code>,
-                      browser: name,
-                      keys: paste.split(" ").map((k, i) => (
-                        <span key={k}>
-                          {i > 0 && " "}
-                          <span className="kbd">{k}</span>
-                        </span>
-                      )),
-                      enter: <span className="kbd">Enter</span>,
-                    })}
-                  </div>
-                </div>
-                <button type="button" className="btn btn--sm" onClick={openPage}>
-                  <Icon name="copy" size={14} /> {t("Copy & open {browser}", { browser: name })}
-                </button>
-              </li>
-              <li className="bstep">
-                <span className="bstep__n">2</span>
-                <div className="bstep__txt">
-                  <div className="bstep__t">{t("Click “{button}”", { button: "Load Temporary Add-on…" })}</div>
-                  <div className="bstep__d">{t("It's in the “{section}” section of that page.", { section: `This ${name}` })}</div>
-                </div>
-                <FakeButton label="Load Temporary Add-on…" />
-              </li>
-              <li className="bstep bstep--wide">
-                <span className="bstep__n">3</span>
-                <div className="bstep__txt">
-                  <div className="bstep__t">{t("Pick manifest.json in the Prism folder")}</div>
-                  <div className="bstep__d">{pasteHint}</div>
-                </div>
-                <div className="howto__path bstep__full">
-                  <span className="t-mono ellipsis selectable" title={folder ?? undefined}>
-                    {folder ?? "…"}
-                  </span>
-                  <button type="button" className="btn btn--sm" disabled={!folder} onClick={copyFolder}>
-                    <Icon name="copy" size={14} /> {t("Copy path")}
-                  </button>
-                  <button type="button" className="btn btn--sm btn--ghost" disabled={!folder} onClick={() => folder && void api.openPath(folder)}>
-                    <Icon name="folder-open" size={14} /> {t("Show")}
-                  </button>
-                </div>
-              </li>
-            </ol>
-          </>
-        )}
-        {byHand && !firefox && (
-          <>
-            <p className="t-small text-tertiary">
-              {t("Without the store: load the folder Prism keeps up to date. A copy added this way doesn't update by itself — after a Prism update, click ↻ next to Prism on the extensions page.")}
-            </p>
-            <ol className="bsteps">
-              <li className="bstep">
-                <span className="bstep__n">1</span>
-                <div className="bstep__txt">
-                  <div className="bstep__t">{t("Open the extensions page")}</div>
-                  <div className="bstep__d">
-                    {tr("The button copies {address} and opens {browser}.", { address: <code className="selectable">{PAGE[current]}</code>, browser: name })}
-                  </div>
-                </div>
-                <button type="button" className="btn btn--sm" onClick={openPage}>
-                  <Icon name="copy" size={14} /> {t("Copy & open {browser}", { browser: name })}
-                </button>
-              </li>
-              <li className="bstep">
-                <span className="bstep__n">2</span>
-                <div className="bstep__txt">
-                  <div className="bstep__t">{t("Turn on {toggle}", { toggle: "Developer mode" })}</div>
-                  <div className="bstep__d">{current === "edge" ? t("The switch is in the left sidebar of the page.") : t("The switch is in the top-right corner of the page.")}</div>
-                </div>
-                <FakeToggle />
-              </li>
-              <li className="bstep bstep--wide">
-                <span className="bstep__n">3</span>
-                <div className="bstep__txt">
-                  <div className="bstep__t">{t("Click “{button}” and choose the Prism folder", { button: "Load unpacked" })}</div>
-                  <div className="bstep__d">{pasteHint}</div>
-                </div>
-                <FakeButton label="Load unpacked" />
-                <div className="howto__path bstep__full">
-                  <span className="t-mono ellipsis selectable" title={folder ?? undefined}>
-                    {folder ?? "…"}
-                  </span>
-                  <button type="button" className="btn btn--sm" disabled={!folder} onClick={copyFolder}>
-                    <Icon name="copy" size={14} /> {t("Copy path")}
-                  </button>
-                  <button type="button" className="btn btn--sm btn--ghost" disabled={!folder} onClick={() => folder && void api.openPath(folder)}>
-                    <Icon name="folder-open" size={14} /> {t("Show")}
-                  </button>
-                </div>
-              </li>
-            </ol>
-          </>
-        )}
-      </div>
+      {store && guide}
     </div>
   );
 }
 
 /** Miniature of the browser's Developer-mode switch, so people know what to look for. */
-function FakeToggle() {
+function FakeToggle({ label }: { label: string }) {
   return (
     <span className="bmini" aria-hidden="true">
-      <span className="bmini__label">Developer mode</span>
+      <span className="bmini__label">{label}</span>
       <span className="bmini__toggle" />
     </span>
   );
@@ -459,7 +504,7 @@ export function ConnectBanner({ onOpen }: { onOpen: () => void }) {
                 <Icon name="browser" size={16} />
               </span>
               {outdated ? (
-                status?.extensionInstallType === "development" ? (
+                EXTENSION_STORE_URL && status?.extensionInstallType === "development" ? (
                   <span className="cbanner__txt">
                     <b>{t("Prism's extension is now in the Chrome Web Store.")}</b>{" "}
                     {t("Yours ({version}) was added by hand and won't update by itself: switch to the store version, it takes a minute.", { version: status?.extensionVersion ?? "" })}
@@ -482,7 +527,7 @@ export function ConnectBanner({ onOpen }: { onOpen: () => void }) {
                 </span>
               )}
               <button type="button" className="btn btn--primary btn--sm" onClick={onOpen}>
-                {outdated ? (status?.extensionInstallType === "development" ? t("Switch") : t("Show how")) : t("Connect browser")}
+                {outdated ? (EXTENSION_STORE_URL && status?.extensionInstallType === "development" ? t("Switch") : t("Show how")) : t("Connect browser")}
               </button>
               <button type="button" className="tb-btn" aria-label={t("Hide this reminder")} data-tip={t("Hide")} onClick={dismiss}>
                 <Icon name="close" size={14} />

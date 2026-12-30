@@ -1,0 +1,16 @@
+{
+  "id": "own-archive",
+  "name": "My own archive",
+  "home": "https://archive.example.org",
+  "hosts": ["archive.example.org"],
+  "license": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "search": [
+    {
+      "kinds": { "document": "" },
+      "url": "https://archive.example.org/list.json",
+      "local": true,
+      "list": "",
+      "item": { "title": "{title}", "by": "{by}", "year": "{year}", "file": "{file}" }
+    }
+  ]
+}

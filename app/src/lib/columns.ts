@@ -30,8 +30,8 @@ export interface ColumnDef {
 export const COLUMNS: ColumnDef[] = [
   { key: "name", label: tk("Name"), width: 0, min: 160, sort: "name" },
   { key: "size", label: tk("Size"), width: 84, min: 64, align: "end", sort: "size" },
-  { key: "status", label: tk("Status"), width: 150, min: 96, sort: "status" },
-  { key: "progress", label: tk("Progress"), width: 210, min: 120, sort: "progress" },
+  { key: "status", label: tk("Status"), width: 124, min: 96, sort: "status" },
+  { key: "progress", label: tk("Progress"), width: 180, min: 120, sort: "progress" },
   { key: "speed", label: tk("Speed"), width: 92, min: 70, align: "end", sort: "speed" },
   { key: "eta", label: tk("Time left"), width: 84, min: 64, align: "end", sort: "eta" },
   { key: "lastTry", label: tk("Last try"), width: 148, min: 80, align: "end", sort: "lastTry" },
@@ -116,6 +116,8 @@ export function resizeEdge(cols: ColumnDef[], i: number, w: number[], delta: num
 const GIVE_WAY: ColumnKey[] = ["description", "saveDir", "lastTry", "category", "added", "eta", "speed", "size", "status"];
 /** The name keeps at least this much while other columns can still give way. */
 const NAME_ROOM = 220;
+/** And this much until someone sizes a column by hand: file names are what people look for. */
+const NAME_ROOM_AUTO = 290;
 /** Checkbox, actions and the row's side padding. */
 const ROW_EXTRA = 36 + 40 + 24;
 
@@ -133,7 +135,7 @@ export function fitColumns(
   const want = (c: ColumnDef) => Math.max(c.min, widths[c.key] ?? c.width);
   const nameRoom = (list: ColumnDef[]) => {
     const name = list.find((c) => c.key === "name");
-    return name ? Math.max(widths.name ?? name.min, NAME_ROOM) : 0;
+    return name ? Math.max(widths.name ?? name.min, Object.keys(widths).length ? NAME_ROOM : NAME_ROOM_AUTO) : 0;
   };
   const others = (list: ColumnDef[]) => list.filter((c) => c.key !== "name");
   const squeeze = (list: ColumnDef[]) => {

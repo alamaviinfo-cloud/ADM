@@ -38,7 +38,7 @@ fn spec(kind: &str) -> Spec {
         "capture" => s(600.0, 440.0, true, false, "Download File"),
         "batch" => s(820.0, 600.0, true, true, "Download Links"),
         "video" => s(680.0, 640.0, true, true, "Download Video"),
-        "complete" => s(500.0, 300.0, true, false, "Download Complete"),
+        "complete" => s(500.0, 344.0, true, false, "Download Complete"),
         "details" => Spec {
             min_size: Some((640.0, 480.0)),
             ..s(760.0, 600.0, false, true, "Download Details")
@@ -65,6 +65,20 @@ fn spec(kind: &str) -> Spec {
             min_size: Some((760.0, 540.0)),
             ..s(920.0, 660.0, false, true, "Prism Send")
         },
+        // Search inside videos: the sentences found, the player and the file's text.
+        "find" => Spec {
+            min_size: Some((720.0, 520.0)),
+            ..s(980.0, 680.0, false, true, "Search inside videos")
+        },
+        // Links sent from a phone: the code to scan and what came.
+        "phone" => Spec {
+            min_size: Some((520.0, 480.0)),
+            ..s(700.0, 640.0, false, true, "From your phone")
+        },
+        "follow" => Spec {
+            min_size: Some((520.0, 440.0)),
+            ..s(660.0, 620.0, false, true, "Followed channels")
+        },
         "addurl" => s(600.0, 300.0, true, false, "Add URL"),
         // With few rows it keeps this height (`useFitHeight` in MiniWindow.tsx only adds to it).
         // On Windows that has always come out lower: the page used to load into a window that
@@ -76,15 +90,25 @@ fn spec(kind: &str) -> Spec {
             false,
             "Prism Mini",
         ),
-        "dropzone" => s(112.0, 112.0, true, false, "Prism Drop Zone"),
-        _ => s(720.0, 560.0, false, true, "Prism"),
+        // Stays over the browser's extensions page while the extension is being added.
+        "connect" => s(372.0, 330.0, true, false, "Add the extension"),
+        "dropzone" => s(112.0, 112.0, true, false, "ADM"),
+        _ => s(720.0, 560.0, false, true, "ADM"),
     }
 }
 
 /// Dialogs that open on top of every window (so one opened from the browser isn't hidden
-/// behind it), and stop staying there once they have been active: then they can go behind the
-/// window the links are copied from (#143).
-const TOP_UNTIL_FOCUSED: &[&str] = &["addurl", "batch"];
+/// behind it), and stop staying there once they have been active: then they go behind whatever
+/// is clicked next, like any window (#143).
+const TOP_UNTIL_FOCUSED: &[&str] = &[
+    "addurl",
+    "batch",
+    "capture",
+    "complete",
+    "torrent",
+    "torrentfiles",
+    "video",
+];
 
 /// Windows (#92): dialogs that open where they were last closed instead of in the middle of the
 /// screen. Only their position comes back (and the size of those in `REMEMBER_SIZE`): their size
@@ -252,6 +276,17 @@ fn decide(labels: &[String], is_open: impl Fn(&str) -> bool, opening: &[String])
     Claim::Build
 }
 
+/// Small windows that open in the corner of the screen without taking the keyboard.
+fn in_corner(kind: &str) -> bool {
+    matches!(kind, "mini" | "dropzone" | "connect")
+}
+
+/// The floating drop comes and goes by itself: it must never take the keyboard from whatever
+/// the user is typing in.
+fn takes_focus(kind: &str) -> bool {
+    kind != crate::floating::LABEL
+}
+
 /// Open (or focus) a window for `kind` with an optional entity id.
 pub fn open(app: &AppHandle, kind: &str, id: Option<&str>) -> tauri::Result<()> {
     let labels = same_window(kind, id);
@@ -300,7 +335,9 @@ fn claim(app: &AppHandle, kind: &str, labels: &[String]) -> Option<Opening> {
                 bring_app_forward(app, kind);
                 let _ = w.unminimize();
                 let _ = w.show();
-                let _ = w.set_focus();
+                if takes_focus(kind) {
+                    let _ = w.set_focus();
+                }
             }
             None
         }
@@ -543,11 +580,17 @@ fn create(app: &AppHandle, kind: &str, label: &str, route: &str) -> tauri::Resul
         // See `add_shadow`. The drop zone is a circle, and a square shadow wouldn't fit it.
         .shadow(cfg!(target_os = "macos") && kind != "dropzone")
         .always_on_top(sp.always_on_top)
+        // The first press on a window behind others already counts: a Mac window can be moved by its
+        // top without being brought to the front first, and the browser is in front while the
+        // "connect" window is used.
+        .accept_first_mouse(cfg!(target_os = "macos") || kind == "connect")
         .skip_taskbar(matches!(kind, "mini" | "dropzone"))
         // Windows: hidden until the page has painted (no white flash). macOS and Linux: shown
         // right away (see `SHOW_ON_CREATE`). Corner windows are positioned first and shown below.
-        .visible(SHOW_ON_CREATE && !matches!(kind, "mini" | "dropzone"))
-        .focused(!matches!(kind, "mini" | "dropzone"));
+        .visible(SHOW_ON_CREATE && !in_corner(kind))
+        .focused(!in_corner(kind))
+        .focusable(takes_focus(kind))
+        .visible_on_all_workspaces(kind == crate::floating::LABEL);
     // HTML5 drag & drop (links from the browser) instead of Tauri's file-only handler, except in
     // the Tools and Prism Send windows: files dropped there need their paths, which only Tauri's
     // handler gives.
@@ -556,7 +599,7 @@ fn create(app: &AppHandle, kind: &str, label: &str, route: &str) -> tauri::Resul
     } else {
         builder.disable_drag_drop_handler()
     };
-    let builder = if matches!(kind, "mini" | "dropzone") {
+    let builder = if in_corner(kind) {
         builder
     } else {
         builder.center()
@@ -572,6 +615,10 @@ fn create(app: &AppHandle, kind: &str, label: &str, route: &str) -> tauri::Resul
                 let _ = w.set_always_on_top(false);
             }
         });
+        // Already active before the lines above were listening: that event never comes again.
+        if window.is_focused().unwrap_or(false) {
+            let _ = window.set_always_on_top(false);
+        }
     }
     if REMEMBER_POSITION.contains(&kind) {
         // Where this kind of dialog was last closed, if that monitor is still there. On the main
@@ -595,8 +642,10 @@ fn create(app: &AppHandle, kind: &str, label: &str, route: &str) -> tauri::Resul
         let w = window.clone();
         let _ = app.run_on_main_thread(move || add_shadow(&w));
     }
-    if matches!(kind, "mini" | "dropzone") {
-        place_bottom_right(&window, kind == "dropzone");
+    if in_corner(kind) {
+        if kind != crate::floating::LABEL || !crate::floating::put_back(&window) {
+            place_bottom_right(&window, kind == crate::floating::LABEL);
+        }
         if SHOW_ON_CREATE {
             let _ = window.show();
         }
@@ -605,6 +654,11 @@ fn create(app: &AppHandle, kind: &str, label: &str, route: &str) -> tauri::Resul
     // The page calls `show()` itself once it has rendered (no white flash). A webview that
     // never paints while hidden (WKWebView can pause animation frames for invisible windows)
     // must not leave the dialog invisible, so show it anyway after a moment.
+    // The floating drop is shown above, or by its page; it may be gone again by then.
+    if SHOW_ON_CREATE && !takes_focus(kind) {
+        return Ok(());
+    }
+    let focus = takes_focus(kind);
     let fallback = window.clone();
     let what = label.to_string();
     std::thread::spawn(move || {
@@ -618,7 +672,9 @@ fn create(app: &AppHandle, kind: &str, label: &str, route: &str) -> tauri::Resul
         }
         tracing::warn!("window {what} did not show itself; showing it");
         let _ = fallback.show();
-        let _ = fallback.set_focus();
+        if focus {
+            let _ = fallback.set_focus();
+        }
     });
     tracing::info!("opened window {label}");
     Ok(())
@@ -628,7 +684,7 @@ fn create(app: &AppHandle, kind: &str, label: &str, route: &str) -> tauri::Resul
 /// dialogs (Download File, video picker, …) come to the front.
 fn bring_app_forward(app: &AppHandle, kind: &str) {
     #[cfg(target_os = "macos")]
-    if !matches!(kind, "mini" | "dropzone") {
+    if !in_corner(kind) {
         let _ = app.show();
     }
     #[cfg(not(target_os = "macos"))]
@@ -697,22 +753,14 @@ pub fn dispose(window: &WebviewWindow) {
     }
 }
 
-fn toggle(app: &AppHandle, kind: &str) -> tauri::Result<bool> {
-    if let Some(w) = app.get_webview_window(kind) {
+pub fn toggle_mini(app: &AppHandle) -> tauri::Result<bool> {
+    if let Some(w) = app.get_webview_window("mini") {
         dispose(&w);
         Ok(false)
     } else {
-        open(app, kind, None)?;
+        open(app, "mini", None)?;
         Ok(true)
     }
-}
-
-pub fn toggle_mini(app: &AppHandle) -> tauri::Result<bool> {
-    toggle(app, "mini")
-}
-
-pub fn toggle_dropzone(app: &AppHandle) -> tauri::Result<bool> {
-    toggle(app, "dropzone")
 }
 
 /// How long the main window waits hidden in the tray before it is closed to free its web view's
@@ -790,16 +838,16 @@ pub fn match_main_title_bar(app: &AppHandle, show: bool) -> bool {
 /// A window's rectangle in physical pixels (only Windows fits windows into the work area).
 #[cfg_attr(not(windows), allow(dead_code))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-struct Rect {
-    x: i32,
-    y: i32,
-    width: u32,
-    height: u32,
+pub struct Rect {
+    pub x: i32,
+    pub y: i32,
+    pub width: u32,
+    pub height: u32,
 }
 
 #[cfg_attr(not(windows), allow(dead_code))]
 impl Rect {
-    fn overlap(&self, other: &Rect) -> u64 {
+    pub fn overlap(&self, other: &Rect) -> u64 {
         let w =
             (self.x + self.width as i32).min(other.x + other.width as i32) - self.x.max(other.x);
         let h =
@@ -815,7 +863,7 @@ impl Rect {
 /// Shrinks `window` until it fits `work` and moves it inside, so its bottom edge can't end up
 /// under the taskbar, nor its top above the screen.
 #[cfg_attr(not(windows), allow(dead_code))]
-fn fit_into_work_area(window: Rect, work: Rect) -> Rect {
+pub fn fit_into_work_area(window: Rect, work: Rect) -> Rect {
     let width = window.width.min(work.width);
     let height = window.height.min(work.height);
     let right = work.x + (work.width - width) as i32;
@@ -1093,6 +1141,31 @@ mod tests {
         assert_eq!(text_factor(Some(148)), 1.48);
         assert_eq!(text_factor(Some(0)), 1.0);
         assert_eq!(text_factor(Some(900)), 2.25);
+    }
+
+    #[test]
+    fn dialogs_can_go_behind_other_windows_once_seen() {
+        use super::{TOP_UNTIL_FOCUSED, spec};
+        for kind in [
+            "capture",
+            "batch",
+            "video",
+            "complete",
+            "torrent",
+            "torrentfiles",
+            "addurl",
+        ] {
+            assert!(spec(kind).always_on_top, "{kind} opens over the browser");
+            assert!(
+                TOP_UNTIL_FOCUSED.contains(&kind),
+                "{kind} stays on top forever"
+            );
+        }
+        // These are meant to stay in sight.
+        for kind in ["mini", "dropzone", "connect"] {
+            assert!(spec(kind).always_on_top, "{kind}");
+            assert!(!TOP_UNTIL_FOCUSED.contains(&kind), "{kind}");
+        }
     }
 
     #[test]

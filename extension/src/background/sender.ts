@@ -1,7 +1,23 @@
 import type { InternalMessage } from '../shared/messages';
 
-/** What the content scripts in web pages send (the bypass key and the video button). */
-const CONTENT_KINDS = new Set<InternalMessage['kind']>(['bypass', 'videoOptions', 'videoDownload']);
+/** What the content scripts in web pages send (the bypass key, the drop, the lasso, the file helper, the source card). */
+const CONTENT_KINDS = new Set<InternalMessage['kind']>([
+  'bypass',
+  'videoOptions',
+  'videoDownload',
+  'glance',
+  'known',
+  'downloadControl',
+  'getPicked',
+  'sizes',
+  'getFile',
+  'openFile',
+  'pdfClicked',
+  'sourceLook',
+  'sourceShow',
+  'sourceTeach',
+  'sourceAdd',
+]);
 
 /**
  * Whether a `runtime.onMessage` caller may ask for `kind`. Only this extension; and anything beyond
@@ -18,4 +34,9 @@ export function isAllowedSender(
   if (ownId && sender.id && sender.id !== ownId) return false;
   if (CONTENT_KINDS.has(kind)) return true;
   return typeof sender.url === 'string' && !!extBaseUrl && sender.url.startsWith(extBaseUrl);
+}
+
+/** The popup or options page, in a tab too (Firefox for Android opens the popup as one). */
+export function isOwnPage(sender: chrome.runtime.MessageSender, extBase: string): boolean {
+  return !!sender.url?.startsWith(extBase);
 }

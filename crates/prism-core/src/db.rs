@@ -9,12 +9,14 @@
 use crate::model::*;
 use crate::stats::{StatEntry, Statistics, TOP_HOSTS, Total};
 use parking_lot::Mutex;
+use prism_video::speech::SpokenLine;
 use rusqlite::{Connection, OptionalExtension, Row, params};
+use serde::Serialize;
 use std::path::{Path, PathBuf};
 
 pub type DbResult<T> = Result<T, rusqlite::Error>;
 
-const SCHEMA_VERSION: i64 = 3;
+const SCHEMA_VERSION: i64 = 4;
 
 pub struct Db {
     conn: Mutex<Connection>,
@@ -132,6 +134,18 @@ impl Db {
                     PRIMARY KEY (day, host, category));",
             )?;
         }
+        // 4: what is said in the files (see `transcripts.rs`) and the followed channels.
+        conn.execute_batch(
+            "CREATE TABLE IF NOT EXISTS transcripts (
+                id TEXT PRIMARY KEY, item_id TEXT, path TEXT NOT NULL, title TEXT NOT NULL,
+                language TEXT NOT NULL, duration REAL NOT NULL, created_at INTEGER NOT NULL);
+             CREATE TABLE IF NOT EXISTS transcript_lines (
+                transcript TEXT NOT NULL, n INTEGER NOT NULL, start REAL NOT NULL, end REAL NOT NULL,
+                text TEXT NOT NULL, folded TEXT NOT NULL,
+                PRIMARY KEY (transcript, n)) WITHOUT ROWID;
+             CREATE TABLE IF NOT EXISTS follows (id TEXT PRIMARY KEY, data TEXT NOT NULL);
+             CREATE TABLE IF NOT EXISTS topics (id TEXT PRIMARY KEY, data TEXT NOT NULL);",
+        )?;
         conn.execute(
             "INSERT OR REPLACE INTO meta(key, value) VALUES ('schema_version', ?1)",
             params![SCHEMA_VERSION.to_string()],
@@ -435,6 +449,202 @@ impl Db {
         self.conn
             .lock()
             .execute("DELETE FROM grabber_projects WHERE id=?1", params![id])?;
+        Ok(())
+    }
+}
+
+// ----- what is said in the files, and followed channels ----------------------------------------
+
+/// A file whose words can be searched.
+#[derive(Debug, Clone, Serialize, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct TranscriptInfo {
+    pub id: String,
+    /// The download it belongs to, when it is one.
+    pub item_id: Option<String>,
+    pub path: PathBuf,
+    pub title: String,
+    pub language: String,
+    pub duration: f64,
+    pub created_at: Timestamp,
+}
+
+/// A sentence found by a search.
+#[derive(Debug, Clone, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct SpokenHit {
+    /// The [`TranscriptInfo`] it is in.
+    pub id: String,
+    pub n: u32,
+    pub start: f64,
+    pub end: f64,
+    pub text: String,
+}
+
+impl Db {
+    /// Keeps a file's words; an earlier version of the same file's is replaced.
+    pub fn save_transcript(&self, t: &TranscriptInfo, lines: &[SpokenLine]) -> DbResult<()> {
+        let mut conn = self.conn.lock();
+        let tx = conn.transaction()?;
+        let path = t.path.to_string_lossy();
+        tx.execute(
+            "DELETE FROM transcript_lines WHERE transcript IN (SELECT id FROM transcripts WHERE path=?1)",
+            params![path],
+        )?;
+        tx.execute("DELETE FROM transcripts WHERE path=?1", params![path])?;
+        tx.execute(
+            "INSERT INTO transcripts(id, item_id, path, title, language, duration, created_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+            params![
+                t.id,
+                t.item_id,
+                path,
+                t.title,
+                t.language,
+                t.duration,
+                t.created_at
+            ],
+        )?;
+        {
+            let mut add = tx.prepare(
+                "INSERT INTO transcript_lines(transcript, n, start, end, text, folded)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            )?;
+            for (n, l) in lines.iter().enumerate() {
+                add.execute(params![
+                    t.id,
+                    n as i64,
+                    l.start,
+                    l.end,
+                    l.text,
+                    crate::transcripts::fold(&l.text)
+                ])?;
+            }
+        }
+        tx.commit()
+    }
+
+    pub fn transcripts(&self) -> DbResult<Vec<TranscriptInfo>> {
+        let conn = self.conn.lock();
+        let mut stmt = conn.prepare(
+            "SELECT id, item_id, path, title, language, duration, created_at
+             FROM transcripts ORDER BY created_at DESC",
+        )?;
+        let rows = stmt.query_map([], |r| {
+            Ok(TranscriptInfo {
+                id: r.get(0)?,
+                item_id: r.get(1)?,
+                path: PathBuf::from(r.get::<_, String>(2)?),
+                title: r.get(3)?,
+                language: r.get(4)?,
+                duration: r.get(5)?,
+                created_at: r.get(6)?,
+            })
+        })?;
+        rows.collect()
+    }
+
+    pub fn transcript_lines(&self, id: &str) -> DbResult<Vec<SpokenLine>> {
+        let conn = self.conn.lock();
+        let mut stmt = conn.prepare(
+            "SELECT start, end, text FROM transcript_lines WHERE transcript=?1 ORDER BY n",
+        )?;
+        let rows = stmt.query_map(params![id], |r| {
+            Ok(SpokenLine {
+                start: r.get(0)?,
+                end: r.get(1)?,
+                text: r.get(2)?,
+            })
+        })?;
+        rows.collect()
+    }
+
+    /// The sentences with every one of the words, newest files first.
+    pub fn search_spoken(&self, words: &[String], limit: usize) -> DbResult<Vec<SpokenHit>> {
+        if words.is_empty() {
+            return Ok(Vec::new());
+        }
+        let like = |w: &String| {
+            let w = w
+                .replace('\\', "\\\\")
+                .replace('%', "\\%")
+                .replace('_', "\\_");
+            format!("%{w}%")
+        };
+        let conn = self.conn.lock();
+        let every = vec!["l.folded LIKE ? ESCAPE '\\'"; words.len()].join(" AND ");
+        let mut stmt = conn.prepare(&format!(
+            "SELECT l.transcript, l.n, l.start, l.end, l.text FROM transcript_lines l
+             JOIN transcripts t ON t.id = l.transcript
+             WHERE {every} ORDER BY t.created_at DESC, l.transcript, l.n LIMIT {limit}"
+        ))?;
+        let rows = stmt.query_map(rusqlite::params_from_iter(words.iter().map(like)), |r| {
+            Ok(SpokenHit {
+                id: r.get(0)?,
+                n: r.get(1)?,
+                start: r.get(2)?,
+                end: r.get(3)?,
+                text: r.get(4)?,
+            })
+        })?;
+        rows.collect()
+    }
+
+    pub fn delete_transcript(&self, id: &str) -> DbResult<()> {
+        let conn = self.conn.lock();
+        conn.execute(
+            "DELETE FROM transcript_lines WHERE transcript=?1",
+            params![id],
+        )?;
+        conn.execute("DELETE FROM transcripts WHERE id=?1", params![id])?;
+        Ok(())
+    }
+
+    /// The followed channels, as `follow.rs` writes them.
+    pub fn follows(&self) -> DbResult<Vec<String>> {
+        let conn = self.conn.lock();
+        let mut stmt = conn.prepare("SELECT data FROM follows ORDER BY rowid")?;
+        let rows = stmt.query_map([], |r| r.get(0))?;
+        rows.collect()
+    }
+
+    pub fn upsert_follow(&self, id: &str, data: &str) -> DbResult<()> {
+        self.conn.lock().execute(
+            "INSERT INTO follows(id, data) VALUES (?1, ?2)
+             ON CONFLICT(id) DO UPDATE SET data=excluded.data",
+            params![id, data],
+        )?;
+        Ok(())
+    }
+
+    /// The followed topics, as `hub/topics.rs` writes them.
+    pub fn topics(&self) -> DbResult<Vec<String>> {
+        let conn = self.conn.lock();
+        let mut stmt = conn.prepare("SELECT data FROM topics ORDER BY rowid")?;
+        let rows = stmt.query_map([], |r| r.get(0))?;
+        rows.collect()
+    }
+
+    pub fn upsert_topic(&self, id: &str, data: &str) -> DbResult<()> {
+        self.conn.lock().execute(
+            "INSERT INTO topics(id, data) VALUES (?1, ?2)
+             ON CONFLICT(id) DO UPDATE SET data=excluded.data",
+            params![id, data],
+        )?;
+        Ok(())
+    }
+
+    pub fn delete_topic(&self, id: &str) -> DbResult<()> {
+        self.conn
+            .lock()
+            .execute("DELETE FROM topics WHERE id=?1", params![id])?;
+        Ok(())
+    }
+
+    pub fn delete_follow(&self, id: &str) -> DbResult<()> {
+        self.conn
+            .lock()
+            .execute("DELETE FROM follows WHERE id=?1", params![id])?;
         Ok(())
     }
 }

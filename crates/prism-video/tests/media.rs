@@ -407,12 +407,12 @@ fn zips_next_to_the_first_file() {
     let _ = convert::targets_for(&Default::default());
 }
 
-/// A real iPhone HEIC photo (stored as tiles, turned by its rotation): set `PRISM_TEST_HEIC`
+/// A real iPhone HEIC photo (stored as tiles, turned by its rotation): set `ADM_TEST_HEIC`
 /// to its path and run with `--ignored`. It's copied into a temp folder first.
 #[tokio::test]
 #[ignore]
 async fn heic_photo_from_a_phone() {
-    let Some(src) = std::env::var_os("PRISM_TEST_HEIC").map(PathBuf::from) else {
+    let Some(src) = std::env::var_os("ADM_TEST_HEIC").map(PathBuf::from) else {
         return;
     };
     let Some((svc, dir, work)) = setup() else {

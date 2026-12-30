@@ -10,14 +10,19 @@ export const WINDOW_SIZES: Record<string, [number, number]> = {
   capture: [600, 440],
   batch: [820, 600],
   video: [680, 640],
-  complete: [500, 300],
+  complete: [500, 344],
   details: [760, 600],
   torrent: [680, 600],
   model: [760, 680],
   tools: [640, 600],
   send: [920, 660],
+  find: [980, 680],
+  follow: [660, 620],
+  phone: [700, 640],
+  wheel: [340, 340],
   addurl: [600, 300],
   mini: [360, 220],
+  connect: [372, 330],
   dropzone: [112, 112],
 };
 
@@ -66,9 +71,9 @@ export function WindowFrame({ kind, title, icon, actions, onClose, minimizable, 
   const frame = (
     <div className={`wframe glass-strong ${className ?? ""}`}>
       {!bare && (
-        <header className={actions ? "wtitle wtitle--actions" : "wtitle"} data-tauri-drag-region>
+        <header className={actions ? "wtitle wtitle--actions" : "wtitle"} data-tauri-drag-region="deep">
           {icon}
-          <span className="wtitle__text" data-tauri-drag-region>
+          <span className="wtitle__text">
             {title}
           </span>
           {actions}

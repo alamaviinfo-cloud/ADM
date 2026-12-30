@@ -6,7 +6,7 @@
 // take screenshots of the actual app. Windows only (WebView2).
 //
 //   node scripts/app-cdp.mjs <command> [args]
-//     launch <prism.exe> <dataDir> [port]   start the app (background) with remote debugging
+//     launch <adm.exe> <dataDir> [port]   start the app (background) with remote debugging
 //     pages [port]                          list open Prism windows
 //     shot <urlPart> <file> [port]          screenshot a window
 //     eval <urlPart> <js> [port]            run JS in a window, print the JSON result
@@ -53,7 +53,7 @@ switch (cmd) {
       stdio: "ignore",
       env: {
         ...process.env,
-        PRISM_DATA_DIR: dataDir,
+        ADM_DATA_DIR: dataDir,
         WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${port}`,
       },
     });

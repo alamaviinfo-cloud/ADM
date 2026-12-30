@@ -9,8 +9,10 @@ import { api, inTauri } from "../lib/api";
 import { useThrottledStore } from "../lib/asleep";
 import { formatBytes, formatDuration, formatSpeed } from "../lib/format";
 import { t, tr } from "../lib/i18n";
-import { canPause, connectionsUnknown, formatPct, progressOf, statusView, toggledSpeedLimit } from "../lib/present";
+import { canPause, connectionsUnknown, formatPct, progressOf, statusView, toggledSpeedLimit, wantsBrowser } from "../lib/present";
 import { useApp } from "../lib/store";
+import { openUrl } from "../lib/links";
+import { canWatch, useHasPlayer, watch } from "../lib/player";
 import { attempt } from "../lib/ui";
 import { formatRange, ltr } from "../lib/videoPart";
 import { copyText, win } from "../lib/win";
@@ -22,6 +24,7 @@ export default function DetailsWindow({ id, simple }: { id: string; simple?: boo
   const progress = useThrottledStore(useApp, (s) => s.progress[id], SHOW_EVERY_MS);
   const settings = useApp((s) => s.settings);
   const details = useItemDetails(id, SHOW_EVERY_MS);
+  const player = useHasPlayer();
   const [pinned, setPinned] = useState(false);
   const [limitDraft, setLimitDraft] = useState<number | null>(null);
   // Like Windows Explorer's copy dialog: "Fewer details" keeps the progress and hides the
@@ -190,6 +193,11 @@ export default function DetailsWindow({ id, simple }: { id: string; simple?: boo
           <div className="banner banner--danger">
             <Icon name="status-error" size={16} />
             <span>{item.error}</span>
+            {wantsBrowser(item, status) && (
+              <button type="button" className="btn btn--sm" onClick={() => void attempt(openUrl(item.url))}>
+                <Icon name="external" size={13} /> {t("Open in browser")}
+              </button>
+            )}
           </div>
         )}
       </div>
@@ -255,6 +263,11 @@ export default function DetailsWindow({ id, simple }: { id: string; simple?: boo
             }}
           >
             {t("Cancel")}
+          </button>
+        )}
+        {player && item && canWatch(item, false, progress) && (
+          <button type="button" className="btn" onClick={() => void watch(id)}>
+            <Icon name="play" size={15} /> {t("Watch")}
           </button>
         )}
         <button type="button" className="btn" onClick={() => void attempt(api.revealItem(id), t("Could not open the folder"))}>

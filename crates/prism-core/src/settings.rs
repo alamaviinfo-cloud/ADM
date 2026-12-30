@@ -29,6 +29,8 @@ pub struct Settings {
     pub automation: Automation,
     /// Prism Send: files and text to nearby devices.
     pub send: SendSettings,
+    /// Discover: free works found in open archives (`hub`).
+    pub hub: HubSettings,
     /// Notes from Prism's authors, shown now and then (`announcements.rs`).
     pub announcements: AnnouncementSettings,
     /// Sites left out of Settings › Statistics, with their subdomains (PR #380). Their history
@@ -38,6 +40,14 @@ pub struct Settings {
     pub onboarding_done: bool,
     /// The app version whose "What's new" the user has seen ("" before 1.1.0).
     pub last_seen_version: String,
+}
+
+/// Discover.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+#[serde(default, rename_all = "camelCase")]
+pub struct HubSettings {
+    /// Sources that aren't asked.
+    pub off: Vec<String>,
 }
 
 /// Announcements from Prism's authors.
@@ -111,7 +121,7 @@ pub struct SendFavourite {
     pub alias: String,
 }
 
-/// AI agents and scripts controlling Prism (#232): `prism-native-host mcp` (an MCP server) and
+/// AI agents and scripts controlling Prism (#232): `adm-native-host mcp` (an MCP server) and
 /// its commands (`add`, `list`, ...) talk to the running app; see `manager::control`.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
 #[serde(default, rename_all = "camelCase")]
@@ -181,6 +191,14 @@ pub struct General {
     /// macOS (#34): no Dock icon while Prism waits in the menu bar (it's back while the main
     /// window is open).
     pub hide_dock_icon: bool,
+    /// macOS: files dragged with Shift held open the wheel (convert, make smaller, send).
+    pub drag_wheel: bool,
+    /// The floating drop: a small window on top that fills with the running downloads and hides
+    /// when nothing runs.
+    pub floating_drop: bool,
+    /// Where it was left (its top left corner, in physical pixels); `None` = the corner it
+    /// first shows in.
+    pub floating_drop_at: Option<[i32; 2]>,
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
@@ -215,6 +233,9 @@ impl Default for General {
             language: String::new(),
             calendar: Calendar::default(),
             hide_dock_icon: false,
+            drag_wheel: true,
+            floating_drop: false,
+            floating_drop_at: None,
         }
     }
 }
@@ -312,8 +333,8 @@ impl Appearance {
 impl Default for Appearance {
     fn default() -> Self {
         Self {
-            theme: Theme::System,
-            accent: "prism".into(),
+            theme: Theme::Light,
+            accent: "blue".into(),
             custom_accent: String::new(),
             saved_colors: Vec::new(),
             density: Density::Comfortable,
@@ -669,9 +690,26 @@ pub const DEFAULT_CAPTURE_EXTENSIONS: &[&str] = &[
     "ogv", "opus", "pdf", "pkg", "ppt", "pptx", "qt", "r00", "r01", "ra", "rar", "rm", "rmvb",
     "rpm", "sea", "sit", "sitx", "tar", "tgz", "tif", "tiff", "torrent", "wav", "webm", "wma",
     "wmv", "xz", "z", "zip", "zst",
+    // Documents and books, since 2026-12-23 (`ADDED_CAPTURE_EXTENSIONS`).
+    "doc", "docx", "xls", "xlsx", "csv", "odt", "ods", "odp", "rtf", "pps", "ppsx", "epub", "mobi",
+    "azw", "azw3", "djvu", "fb2", "cbz", "cbr",
 ];
 
+/// How many of [`DEFAULT_CAPTURE_EXTENSIONS`], at its end, older versions didn't have.
+const ADDED_CAPTURE_EXTENSIONS: usize = 19;
+
 impl Capture {
+    /// A list saved as an older version made it gets the types added since; one the user changed
+    /// stays as it is.
+    pub fn with_added_types(mut self) -> Self {
+        let old = &DEFAULT_CAPTURE_EXTENSIONS
+            [..DEFAULT_CAPTURE_EXTENSIONS.len() - ADDED_CAPTURE_EXTENSIONS];
+        if self.extensions == old {
+            self.extensions = Self::default().extensions;
+        }
+        self
+    }
+
     /// "Capture only with the key" (#191) is in effect: with no key there is nothing to hold.
     pub fn holds_to_capture(&self) -> bool {
         self.hold_to_capture && self.bypass_key != BypassKey::None
@@ -895,6 +933,8 @@ pub struct Video {
     pub number_playlist_videos: bool,
     /// Put a playlist's videos in a folder named after the playlist (#375).
     pub playlist_folder: bool,
+    /// Listen to finished videos and recordings, so their words can be searched.
+    pub auto_transcribe: bool,
 }
 
 impl Default for Video {
@@ -923,6 +963,7 @@ impl Default for Video {
             file_template: "%(title)s [%(id)s].%(ext)s".into(),
             number_playlist_videos: false,
             playlist_folder: false,
+            auto_transcribe: false,
         }
     }
 }
@@ -953,6 +994,19 @@ mod tests {
     use super::*;
 
     #[test]
+    fn the_floating_drop_is_off_until_asked_for_and_keeps_its_place() {
+        let mut s = Settings::default();
+        assert!(!s.general.floating_drop);
+        assert_eq!(s.general.floating_drop_at, None);
+        s.apply_patch(&serde_json::json!({ "general": { "floatingDropAt": [-1200, 40] } }))
+            .unwrap();
+        s.apply_patch(&serde_json::json!({ "general": { "floatingDrop": true } }))
+            .unwrap();
+        assert!(s.general.floating_drop);
+        assert_eq!(s.general.floating_drop_at, Some([-1200, 40]));
+    }
+
+    #[test]
     fn partial_documents_fill_defaults() {
         let s: Settings =
             serde_json::from_str(r#"{"downloads":{"defaultConnections":16}}"#).unwrap();
@@ -962,6 +1016,22 @@ mod tests {
         assert!(!s.general.hide_tray_icon);
         assert!(s.hidden_statistics_sites.is_empty());
         assert!(s.capture.extensions.iter().any(|e| e == "zip"));
+    }
+
+    #[test]
+    fn a_capture_list_never_changed_gets_the_new_types() {
+        let new = Capture::default();
+        for ext in ["docx", "xlsx", "epub", "djvu"] {
+            assert!(new.extensions.iter().any(|e| e == ext), "{ext}");
+        }
+        let at = new.extensions.iter().position(|e| e == "doc").unwrap();
+        let mut old = Capture::default();
+        old.extensions.truncate(at);
+        assert_eq!(old.extensions.last().unwrap(), "zst");
+        assert_eq!(old.clone().with_added_types(), new);
+        // Changed by the user: theirs.
+        old.extensions.retain(|e| e != "pdf");
+        assert_eq!(old.clone().with_added_types(), old);
     }
 
     #[test]
@@ -1024,11 +1094,11 @@ mod tests {
     #[test]
     fn patch_merges_nested_values() {
         let mut s = Settings::default();
-        s.apply_patch(&serde_json::json!({"appearance": {"theme": "light"}, "downloads": {"speedLimiterEnabled": true}}))
+        s.apply_patch(&serde_json::json!({"appearance": {"theme": "dark"}, "downloads": {"speedLimiterEnabled": true}}))
             .unwrap();
-        assert_eq!(s.appearance.theme, Theme::Light);
+        assert_eq!(s.appearance.theme, Theme::Dark);
         assert!(s.downloads.speed_limiter_enabled);
-        assert_eq!(s.appearance.accent, "prism");
+        assert_eq!(s.appearance.accent, "blue");
     }
 
     #[test]

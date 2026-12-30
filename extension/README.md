@@ -1,20 +1,20 @@
-# Prism browser extension
+# ADM browser extension
 
 One TypeScript source, two Manifest V3 builds:
 
 | Build | Background | Download capture |
 |---|---|---|
 | `build/chromium/` (Chrome, Edge, Brave, Opera, Vivaldi, Chromium) | service worker | `downloads.onDeterminingFilename` (before the Save-As dialog) |
-| `build/firefox/` (Firefox ≥ 140, gecko id `prism@prismdl.site`) | event page (`background.scripts`) | blocking `webRequest.onHeadersReceived` for what Firefox would save (an attachment, or an `application/*` type it can't show), `downloads.onCreated` as backstop |
+| `build/firefox/` (Firefox ≥ 140, gecko id `damla@adm.extension`) | event page (`background.scripts`) | blocking `webRequest.onHeadersReceived` for what Firefox would save (an attachment, or an `application/*` type it can't show), `downloads.onCreated` as backstop |
 
-**Stable Chromium extension ID: `mmcdeiglkbfbicdjboocmhehodogilfl`** (from the public key in
+**Stable Chromium extension ID: `fdmhgkhlbjbbhkcmnjhgbmpcjdpigblm`** (from the public key in
 `keys/`, see `keys/README.md`). The native host allows this origin by default.
 
 ## Build, test, install
 
 ```
 npm install
-npm run build        # build/chromium, build/firefox, build/prism-chromium.zip, build/prism-firefox.zip
+npm run build        # build/chromium, build/firefox, build/adm-chromium.zip, build/adm-firefox.zip
 npm run build:dev    # unminified + inline source maps
 npm run typecheck    # tsc --noEmit (strict)
 npm test             # vitest: rules, media, cookies, correlation, NativeClient, capture (Firefox/Chromium), titles, button styles/places
@@ -24,18 +24,19 @@ npm run e2e          # Playwright + real Chromium + real native host + mock app 
 Install for development:
 
 1. Build the host: `cargo build -p prism-native-host --release`.
-2. Register it: `target/release/prism-native-host register` (all browsers; per-user, no admin).
-   The Prism app does this itself on every start / from *Settings › Browser integration › Repair*.
+2. Register it: `target/release/adm-native-host register` (all browsers; per-user, no admin).
+   The ADM app does this itself on every start / from *Settings › Browser integration › Repair*.
 3. Chromium-family: `chrome://extensions` → Developer mode → *Load unpacked* → `extension/build/chromium`.
    Firefox: `about:debugging#/runtime/this-firefox` → *Load Temporary Add-on* → `extension/build/firefox/manifest.json`
-   (or install `prism-firefox.zip` in Developer Edition/Nightly with signing disabled).
+   (or install `adm-firefox.zip` in Developer Edition/Nightly with signing disabled).
 
-Note: other download-manager extensions (IDM, FDM…) also hook `onDeterminingFilename`; only one
-of them can win, so disable them while using Prism.
+Note: other download-manager extensions (IDM, FDM, Prism…) also hook `onDeterminingFilename`; only one
+of them can win, so disable them (or turn their capture off) while using ADM.
+Prism's own extension and app can stay installed: ID, native host, data folder and page elements are separate.
 
 ## Features
 
-* **Download capture** — a browser download is handed to Prism when capture is on and not paused,
+* **Download capture** — a browser download is handed to ADM when capture is on and not paused,
   the bypass key was not held, the URL is http(s)/ftp (`blob:`/`data:` stay in the browser), the
   request was a GET (POST downloads stay), the page/URL isn't excluded, the extension *or* MIME type
   is in the lists and the size (when known) ≥ the minimum. The extension forwards URL, final URL,
@@ -53,7 +54,7 @@ of them can win, so disable them while using Prism.
   (accepted: no file is written) or lets it go on (declined/unreachable). Anything else that becomes
   a download is asked about in `downloads.onCreated` while Firefox downloads it; if the app takes
   it, the browser's download is cancelled, or, when it finished meanwhile, its file is removed
-  (`downloads.removeFile`) and the entry erased — only Prism's copy is left (#371). A response
+  (`downloads.removeFile`) and the entry erased — only ADM's copy is left (#371). A response
   decided on its headers isn't asked about again there; the extension's own downloads are skipped.
 * **Bypass key** (default Alt, configurable): a content script reports links clicked with the key
   held (URL + timestamp, sent on `mousedown`, before the navigation starts). *Capture only with the
@@ -65,7 +66,13 @@ of them can win, so disable them while using Prism.
   (`.ts`, `.m4s`) are dropped once a manifest is known; googlevideo chunks are ignored (YouTube is
   resolved by the app). Per-tab lists live in `storage.session` (survive service-worker restarts),
   are cleared on navigation, and the badge shows the count.
-* **Floating video button** — Shadow-DOM pill above the top-right of a hovered `<video>` (YouTube
+* **The drop ("Damla")** — a drawn glass drop. Pointing at it fans out what it can do at once: best
+  quality, and on `videoSites` audio only, with subtitles and a part of the video (two sliders);
+  clicking it lists every quality. It fills with the download, offers pause and resume, and opens
+  the folder of a video that is on the disk already. Pointing at a video reads nothing and starts
+  nothing (`glance`): the app is asked about the list only (`known`), and only for the post's own
+  address, what was sent from the page and files on the page's own host.
+  Shadow DOM, above the top-right of a hovered `<video>` (YouTube
   player / Shorts aware, skips players < 200×120 and small muted autoplay loops, follows
   scroll/resize and the player's own size changes (`ResizeObserver`: theater / cinema mode), handles
   `yt-navigate-finish`, `popstate`, Navigation API and DOM mutations). Plain on purpose (#369):
@@ -81,7 +88,7 @@ of them can win, so disable them while using Prism.
   give way to the post's text on Facebook and Douyin, or to the tab title without counters and the
   site's name.
   The **×** hides the overlay for that video or post until you reload the page. The browser's
-  **Download with Prism** action can still open the menu for that video. The overlay and its menu
+  **Download with ADM** action can still open the menu for that video. The overlay and its menu
   hide during fullscreen playback, including in embedded players. In small viewports, the menu
   fits the available space and scrolls when needed. On `videoSites` (YouTube, Vimeo, …) the menu
   shows the app's `probeVideo` formats — on a feed, profile or listing (X, Instagram, Facebook, Reddit, TikTok,
@@ -93,27 +100,35 @@ of them can win, so disable them while using Prism.
   (`formatId: "best"`: the app picks the best format within the preferred quality). Elsewhere first *This video* — what the hovered element itself plays
   (`currentSrc`, `src`, `<source>` children, a `data-sources` quality list as on LinkedIn), best
   quality first — then the tab's other sniffed streams (other posts, autoplaying ads).
-* **Popup** — connection state (with a fix hint), pause-capture toggle, media on the page with
-  per-item Download, "All links / images / videos", Open Prism, Options. Follows the system theme.
-* **Context menus** — Download with Prism (link/image/video/audio; a `magnet:` link goes to the
-  app's Add torrent (#197); a video that plays a `blob:` stream opens the Prism menu over it, or the
+* **Popup** — everything on the page as a grid: the page's own video, streams (with their
+  qualities), pictures at the largest version the page names. Pick several, now or tonight,
+  pictures as one ZIP. What is downloading now, with pause and resume. A switch for the site
+  (`offSites`, this browser only), connection state (with a fix hint), pause-capture toggle,
+  "Links / Images / Video" (the app's selection window), Open ADM, Options. Follows the system theme.
+* **Lasso ("Kement")** — `lasso.js`, put into the page only when it's used: draw around pictures,
+  click one to add or drop it, scroll and draw again; Escape leaves. Sizes come from `HEAD`
+  requests without cookies, for picked pictures only.
+* **The right file** — on a page with files for two systems at least, a card names the one for this
+  computer (`right-file.ts`, by file names alone). Off in Options.
+* **Context menus** — Download with ADM (link/image/video/audio; a `magnet:` link goes to the
+  app's Add torrent (#197); a video that plays a `blob:` stream opens the ADM menu over it, or the
   app's video window without the in-page button), Download selection links, all links, all images,
   all videos (collected in every frame with `scripting.executeScript`).
 * **Options** — capture on/off, video button (and its small style), bypass key, *Capture only with
-  the key*, extension list, MIME list, min size, excluded sites, video sites, *Sync from Prism*;
+  the key*, extension list, MIME list, min size, excluded sites, video sites, *Sync from ADM*;
   in a card of its own, saved at once and kept in this browser only: *Let me move the video button*
   and the sites with a saved place.
 * **Language** — pages, menus, badge tooltip and the video button follow the UI language chosen in
-  Prism (`language` in the `hello` reply; `""` or an older app → the browser's language), with
+  ADM (`language` in the `hello` reply; `""` or an older app → the browser's language), with
   bundled catalogs (en, ja, fa); Persian mirrors the pages (`dir=rtl`).
-* **Native port** — one lazy `connectNative('dev.prism.host')` port kept open (keeps the MV3
+* **Native port** — one lazy `connectNative('org.adm.host')` port kept open (keeps the MV3
   worker alive), id-correlated requests with timeouts, reconnect on demand (5 s back-off when the
   host is missing), one-shot `sendNativeMessage` fallback if the port dies mid-request, 1-min
   `alarms` watchdog (`hello`).
 
 ## Protocol (v1) — what the app must implement
 
-Transport: extension ⇄ `prism-native-host` (native messaging) ⇄ app
+Transport: extension ⇄ `adm-native-host` (native messaging) ⇄ app
 `POST http://127.0.0.1:<port>/v1/message` (`Authorization: Bearer <token>`, JSON body = the
 extension's message verbatim). `GET /v1/health` (same auth) → `200 {"ok":true,"version":"x.y.z"}`.
 Host details (ipc.json, launch, error codes): `crates/prism-native-host/README.md`.
@@ -142,6 +157,7 @@ extension only when the browser doesn't update it by itself (not for `normal` / 
 Reply:
 ```json
 { "ok": true, "app": { "name": "Prism", "version": "1.0.0" }, "protocol": 1, "language": "fa",
+  "features": ["downloads", "picked", "parts"],
   "settings": {
     "captureEnabled": true,
     "extensions": ["ZIP", "ISO", "R0*", "…"],
@@ -200,6 +216,8 @@ it). `magnet:` links come as `contextMenu` downloads without cookies.
 Items are de-duplicated, http(s)/ftp only, collected from all frames (`selection`: only the
 clicked frame; includes plain-text URLs in the selection). `filename`/`text` are optional.
 Expected UX: a selection dialog with filters. Reply: `{ "ok": true, "accepted": true, "count": 12 }`.
+Feature `picked`: `"start": "now" | "night"` starts them without the dialog (`night`: a queue that
+runs from 01:00 to 07:00), `"zip": true` puts them in a folder named after the page and packs it.
 
 ### `probeVideo`
 Sent when the video button's menu opens on a `videoSites` page (also embedded players in
@@ -237,6 +255,16 @@ item. Two shapes:
 ```
 `size`, `quality`, `mime`, `headers` are optional. `kind: "direct"` is a progressive file
 (treat like a download with those headers). Reply: `{ "ok": true, "accepted": true }`.
+Feature `picked`: `start`, as in `batch`. Feature `parts`, with `formatId` (also `"best"` and
+`"audio"`): `"part": { "start": 60, "end": 70 }` in seconds, `"subtitles": true` with `"lang": "tr"`.
+
+### `downloads`, `known`, `downloadAction` (feature `downloads`)
+`{ "type": "downloads" }` → `{ "ok": true, "total": 3, "speed": 12400000, "downloads": [ … ] }`: running,
+waiting and paused ones, 12 at most. `{ "type": "known", "urls": [ … ] }` (32 at most) →
+`{ "ok": true, "known": { "<url>": { … } } }`, the newest download of each address in the list. One download:
+`{ "id", "fileName", "status", "percent", "downloaded", "size", "speed", "etaSeconds", "exists", "part"? }`,
+never its address or folder. `{ "type": "downloadAction", "downloadId": "…", "action": "pause|resume|reveal" }`
+→ `{ "ok": true }`. An app that doesn't name a feature in `hello` is never asked for it.
 
 ### `status`
 Popup open / *Retry*: `{ "id": "…", "type": "status", "noLaunch": true }` →
@@ -258,12 +286,12 @@ App/host codes are shown to the user; these drive the connection indicator:
 ```
 build.mjs                 esbuild bundling, per-browser manifests, zips
 src/background/           index (router), native (port + correlation), capture, requests (header map),
-                          sniffer, video, collect, menus, state, badge, context
-src/content/              index, bypass (modifier tracking), video-button (+ styles), fullscreen
+                          sniffer, video, collect, pick, list, menus, state, badge, context
+src/content/              index, bypass (modifier tracking), video-button (the drop, + styles, drop-state), fullscreen,
+                          lasso (its own bundle), file-helper, card
 src/popup/, src/options/  vanilla TS + CSS (shared tokens in src/shared/ui.css)
 src/shared/               protocol types, settings, rules, media, cookies, correlator, bypass, icons, api shim,
                           i18n (bundled catalogs), titles, button-position
-scripts/gen-icons.mjs     renders the Prism mark to static/icons/*.png (no deps)
 test/                     vitest unit tests
 e2e/                      Playwright end-to-end test, mock app, test site
 ```
@@ -272,18 +300,18 @@ e2e/                      Playwright end-to-end test, mock app, test site
 
 `npm run e2e` (needs `npm run build`, `cargo build -p prism-native-host --release`,
 `npx playwright install chromium`). It starts a mock app (writes `ipc.json` into a temp
-`PRISM_DATA_DIR`), registers the real host for Playwright's Chromium
-(`HKCU\Software\Chromium\NativeMessagingHosts\dev.prism.host` on Windows, temp manifest,
-backed up/restored afterwards), serves a local page, launches headless Chromium with the unpacked
+`ADM_DATA_DIR`), registers the real host for Playwright's Chromium
+(`HKCU\Software\Chromium\NativeMessagingHosts\org.adm.host` on Windows, temp manifest,
+backed up/restored afterwards; elsewhere only inside the test's own temporary profile), serves a local page, launches headless Chromium with the unpacked
 extension and checks: stable ID; `hello` over the native port; .zip click → `download` at the app
 with url/referrer/pageUrl/cookies/size/mime and the browser download cancelled+erased (prints
 click → app latency); Alt+click bypass; video button → sniffed stream `video`; video button on a
 video site → `probeVideo` formats → `video` with `formatId`; links/images/selection `batch`;
 popup connected state, media list and "All videos"; app down → fail-open + `!` badge + popup fix hint.
 
-Env: `PRISM_E2E_HEADED=1`, `PRISM_HOST_EXE=…`, `PRISM_E2E_CHROME_PATH=…` (use a specific
+Env: `ADM_E2E_HEADED=1`, `ADM_HOST_EXE=…`, `ADM_E2E_CHROME_PATH=…` (use a specific
 Chromium / Chrome-for-Testing binary; branded Chrome/Edge cannot side-load extensions any more),
-`PRISM_E2E_BROWSERS=chromium[,chrome]` (registry keys to register). Screenshots land in
+`ADM_E2E_BROWSERS=chromium[,chrome]` (registry keys to register). Screenshots land in
 `e2e/artifacts/`. The registry part is Windows-only; on Linux/macOS register into the matching
 Chromium config dir.
 

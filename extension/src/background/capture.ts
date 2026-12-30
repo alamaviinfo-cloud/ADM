@@ -24,6 +24,7 @@ import { api } from '../shared/api';
 import type { NativeError } from '../shared/correlator';
 import type { DownloadRequest } from '../shared/protocol';
 import { type CaptureCandidate, decideCapture, filenameFromContentDisposition, filenameFromUrl, holdsToCapture, savedByFirefox } from '../shared/rules';
+import { activeSettings } from '../shared/settings';
 import { showUnreachable } from './badge';
 import { CAPTURE_DEADLINE_MARGIN_MS, CAPTURE_TIMEOUT_MS, cookieHeaderFor, tabInfo, userAgent } from './context';
 import { native } from './native';
@@ -65,7 +66,7 @@ export async function maybeHandOff({ candidate, req, incognito, onAsk }: HandOff
   const t0 = performance.now();
   const st = await getState();
   const isBypass = bypass.isActive([candidate.url, candidate.finalUrl, req?.originalUrl]);
-  const decision = decideCapture(candidate, st.settings, { paused: st.paused, bypass: isBypass });
+  const decision = decideCapture(candidate, activeSettings(st), { paused: st.paused, bypass: isBypass });
   lastCapture.url = candidate.url;
   lastCapture.decidedMs = performance.now() - t0;
   delete lastCapture.deliveredMs;

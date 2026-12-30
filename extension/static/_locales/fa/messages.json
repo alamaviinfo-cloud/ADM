@@ -1,12 +1,12 @@
 {
   "extensionName": {
-    "message": "مدیر دانلود Prism"
+    "message": "مدیر دانلود ADM"
   },
   "extensionDescription": {
-    "message": "دانلودها، ویدیوها و پیوندها را به مدیر دانلود Prism بسپارید."
+    "message": "دانلودها، ویدیوها و پیوندها را به مدیر دانلود ADM بسپارید."
   },
   "extensionOptions": {
-    "message": "Prism — گزینه‌های افزونه"
+    "message": "ADM — گزینه‌های افزونه"
   },
   "downloadManager": {
     "message": "مدیر دانلود"
@@ -24,13 +24,13 @@
     "message": "یکپارچگی با مرورگر نصب نشده است"
   },
   "prismUnreachable": {
-    "message": "دسترسی به Prism ممکن نیست"
+    "message": "دسترسی به ADM ممکن نیست"
   },
   "repairHint": {
-    "message": "راه‌حل: Prism › تنظیمات › یکپارچگی با مرورگر را باز کنید و «تعمیر» را بزنید."
+    "message": "راه‌حل: ADM › تنظیمات › یکپارچگی با مرورگر را باز کنید و «تعمیر» را بزنید."
   },
   "startOrRepairHint": {
-    "message": "Prism را اجرا کنید، یا Prism › تنظیمات › یکپارچگی با مرورگر › تعمیر را باز کنید. تا آن موقع دانلودها در مرورگر می‌مانند."
+    "message": "ADM را اجرا کنید، یا ADM › تنظیمات › یکپارچگی با مرورگر › تعمیر را باز کنید. تا آن موقع دانلودها در مرورگر می‌مانند."
   },
   "details": {
     "message": "جزئیات: $value1$",
@@ -41,7 +41,7 @@
     }
   },
   "startPrism": {
-    "message": "اجرای Prism"
+    "message": "اجرای ADM"
   },
   "retry": {
     "message": "تلاش مجدد"
@@ -56,7 +56,7 @@
     "message": "متوقف — مرورگر خودش فایل‌ها را دانلود می‌کند"
   },
   "matchingOpenInPrism": {
-    "message": "فایل‌های مطابق در Prism باز می‌شوند"
+    "message": "فایل‌های مطابق در ADM باز می‌شوند"
   },
   "pauseCapture": {
     "message": "توقف دریافت"
@@ -83,19 +83,19 @@
     "message": "همه ویدیوها"
   },
   "openPrism": {
-    "message": "باز کردن Prism"
+    "message": "باز کردن ADM"
   },
   "options": {
     "message": "گزینه‌ها"
   },
   "sentToPrism": {
-    "message": "به Prism ارسال شد"
+    "message": "به ADM ارسال شد"
   },
   "sentOne": {
-    "message": "1 مورد به Prism ارسال شد"
+    "message": "1 مورد به ADM ارسال شد"
   },
   "sentMany": {
-    "message": "$value1$ مورد به Prism ارسال شد",
+    "message": "$value1$ مورد به ADM ارسال شد",
     "placeholders": {
       "value1": {
         "content": "$1"
@@ -109,19 +109,19 @@
     "message": "مشکلی پیش آمد"
   },
   "extensionRestarting": {
-    "message": "افزونه Prism در حال راه‌اندازی مجدد است — دوباره تلاش کنید"
+    "message": "افزونه ADM در حال راه‌اندازی مجدد است — دوباره تلاش کنید"
   },
   "browserIntegration": {
-    "message": "یکپارچگی Prism با مرورگر"
+    "message": "یکپارچگی ADM با مرورگر"
   },
   "settingsFollowApp": {
-    "message": "تنظیمات از برنامه Prism پیروی می‌کنند."
+    "message": "تنظیمات از برنامه ADM پیروی می‌کنند."
   },
   "syncFromPrism": {
-    "message": "همگام‌سازی با Prism"
+    "message": "همگام‌سازی با ADM"
   },
   "captureHint": {
-    "message": "دانلودهای مطابق مرورگر را به Prism بسپارید."
+    "message": "دانلودهای مطابق مرورگر را به ADM بسپارید."
   },
   "showVideoButton": {
     "message": "نمایش دکمه «دانلود» روی ویدیوها"
@@ -133,13 +133,13 @@
     "message": "دکمه کوچک"
   },
   "smallButtonHint": {
-    "message": "فقط یک نماد گرد Prism، تا بخش کمتری از ویدیو پوشیده شود."
+    "message": "فقط یک نماد گرد ADM، تا بخش کمتری از ویدیو پوشیده شود."
   },
   "movableButton": {
     "message": "اجازهٔ جابه‌جا کردن دکمهٔ ویدیو"
   },
   "movableButtonHint": {
-    "message": "دکمه را به جایی بکشید که روی دکمه‌های خود پخش‌کننده نیفتد. Prism جای آن را برای هر سایت به خاطر می‌سپارد."
+    "message": "دکمه را به جایی بکشید که روی دکمه‌های خود پخش‌کننده نیفتد. ADM جای آن را برای هر سایت به خاطر می‌سپارد."
   },
   "savedPositions": {
     "message": "جای ذخیره‌شدهٔ دکمه"
@@ -163,7 +163,7 @@
     "message": "دریافت فقط با کلید"
   },
   "holdToCaptureHint": {
-    "message": "مرورگر مثل همیشه دانلود می‌کند؛ هنگام کلیک روی پیوند کلید را نگه دارید تا به Prism فرستاده شود. به کلیدی غیر از «هیچ‌کدام» در بالا نیاز دارد."
+    "message": "مرورگر مثل همیشه دانلود می‌کند؛ هنگام کلیک روی پیوند کلید را نگه دارید تا به ADM فرستاده شود. به کلیدی غیر از «هیچ‌کدام» در بالا نیاز دارد."
   },
   "none": {
     "message": "هیچ‌کدام"
@@ -220,7 +220,7 @@
     }
   },
   "videoSites": {
-    "message": "سایت‌هایی که Prism بررسی می‌کند (انتخاب کیفیت)"
+    "message": "سایت‌هایی که ADM بررسی می‌کند (انتخاب کیفیت)"
   },
   "videoSitesHint": {
     "message": "در این سایت‌ها دکمه ویدیو، قالب‌های موجود را از برنامه می‌پرسد."
@@ -232,7 +232,7 @@
     "message": "ذخیره"
   },
   "localOverridesApp": {
-    "message": "تنظیمات از برنامه Prism پیروی می‌کنند$value1$. ذخیره در اینجا، آن‌ها را فقط برای همین افزونه تغییر می‌دهد.",
+    "message": "تنظیمات از برنامه ADM پیروی می‌کنند$value1$. ذخیره در اینجا، آن‌ها را فقط برای همین افزونه تغییر می‌دهد.",
     "placeholders": {
       "value1": {
         "content": "$1"
@@ -240,7 +240,7 @@
     }
   },
   "usingLocalSettings": {
-    "message": "از تنظیمات محلی استفاده می‌شود. «همگام‌سازی با Prism» به تنظیمات برنامه برمی‌گردد."
+    "message": "از تنظیمات محلی استفاده می‌شود. «همگام‌سازی با ADM» به تنظیمات برنامه برمی‌گردد."
   },
   "saved": {
     "message": "ذخیره شد."
@@ -252,13 +252,13 @@
     "message": "پیش‌فرض‌ها بازگردانده شدند — برای نگه داشتن، «ذخیره» را بزنید."
   },
   "askingPrism": {
-    "message": "در حال پرسیدن از Prism…"
+    "message": "در حال پرسیدن از ADM…"
   },
   "settingsSynced": {
-    "message": "تنظیمات از Prism همگام شد."
+    "message": "تنظیمات از ADM همگام شد."
   },
   "syncFailed": {
-    "message": "دسترسی به Prism ممکن نشد: $value1$. آیا برنامه در حال اجراست؟",
+    "message": "دسترسی به ADM ممکن نشد: $value1$. آیا برنامه در حال اجراست؟",
     "placeholders": {
       "value1": {
         "content": "$1"
@@ -269,28 +269,28 @@
     "message": "بدون پاسخ"
   },
   "downloadWithPrism": {
-    "message": "دانلود با Prism"
+    "message": "دانلود با ADM"
   },
   "downloadSelectionWithPrism": {
-    "message": "دانلود پیوندهای انتخاب‌شده با Prism"
+    "message": "دانلود پیوندهای انتخاب‌شده با ADM"
   },
   "downloadAllLinksWithPrism": {
-    "message": "دانلود همه پیوندها با Prism"
+    "message": "دانلود همه پیوندها با ADM"
   },
   "downloadAllImagesWithPrism": {
-    "message": "دانلود همه تصاویر با Prism"
+    "message": "دانلود همه تصاویر با ADM"
   },
   "downloadAllVideosWithPrism": {
-    "message": "دانلود همه ویدیوها با Prism"
+    "message": "دانلود همه ویدیوها با ADM"
   },
   "downloadThisVideo": {
-    "message": "دانلود این ویدیو با Prism"
+    "message": "دانلود این ویدیو با ADM"
   },
   "hidePrismForVideo": {
-    "message": "پنهان کردن Prism برای این ویدیو"
+    "message": "پنهان کردن ADM برای این ویدیو"
   },
   "hidePrismUntilReload": {
-    "message": "پنهان کردن Prism برای این ویدیو تا بارگذاری مجدد صفحه"
+    "message": "پنهان کردن ADM برای این ویدیو تا بارگذاری مجدد صفحه"
   },
   "findingQualities": {
     "message": "در حال یافتن کیفیت‌ها…"
@@ -305,7 +305,7 @@
     "message": "شناسایی‌شده"
   },
   "overlayRestarting": {
-    "message": "افزونه Prism در حال راه‌اندازی مجدد است — چند لحظه بعد دوباره تلاش کنید."
+    "message": "افزونه ADM در حال راه‌اندازی مجدد است — چند لحظه بعد دوباره تلاش کنید."
   },
   "thisVideo": {
     "message": "این ویدیو"
@@ -335,13 +335,13 @@
     "message": "در حال ارسال…"
   },
   "prismUnavailable": {
-    "message": "Prism در دسترس نیست"
+    "message": "ADM در دسترس نیست"
   },
   "failed": {
     "message": "ناموفق"
   },
   "couldNotReachPrism": {
-    "message": "دسترسی به Prism ممکن نشد"
+    "message": "دسترسی به ADM ممکن نشد"
   },
   "badgeUnreachable": {
     "message": "در دسترس نیست"
@@ -358,31 +358,31 @@
     }
   },
   "videoIntegrationMissing": {
-    "message": "یکپارچگی با مرورگر نصب نشده است — Prism › تنظیمات › یکپارچگی با مرورگر را باز کنید."
+    "message": "یکپارچگی با مرورگر نصب نشده است — ADM › تنظیمات › یکپارچگی با مرورگر را باز کنید."
   },
   "videoPrismNotRunning": {
-    "message": "Prism در حال اجرا نیست — استریم‌های یافت‌شده در این صفحه نمایش داده می‌شوند."
+    "message": "ADM در حال اجرا نیست — استریم‌های یافت‌شده در این صفحه نمایش داده می‌شوند."
   },
   "videoProbeTimeout": {
-    "message": "خواندن این صفحه برای Prism بیش از حد طول کشید — استریم‌های یافت‌شده در این صفحه نمایش داده می‌شوند."
+    "message": "خواندن این صفحه برای ADM بیش از حد طول کشید — استریم‌های یافت‌شده در این صفحه نمایش داده می‌شوند."
   },
   "videoCookiesFailed": {
-    "message": "Prism نتوانست کوکی‌های مرورگر شما را بخواند (تنظیمات › ویدیو و استریم › کوکی‌ها از مرورگر) — استریم‌های یافت‌شده در این صفحه نمایش داده می‌شوند."
+    "message": "ADM نتوانست کوکی‌های مرورگر شما را بخواند (تنظیمات › ویدیو و استریم › کوکی‌ها از مرورگر) — استریم‌های یافت‌شده در این صفحه نمایش داده می‌شوند."
   },
   "videoLoginRequired": {
     "message": "این ویدیو نیاز دارد وارد حساب شده باشید: در همین مرورگر وارد سایت شوید و دوباره تلاش کنید."
   },
   "videoFormatsFailed": {
-    "message": "Prism نتوانست قالب‌های این ویدیو را بگیرد — استریم‌های یافت‌شده در این صفحه نمایش داده می‌شوند (ممکن است بعضی فقط ویدیو یا فقط صدا باشند)."
+    "message": "ADM نتوانست قالب‌های این ویدیو را بگیرد — استریم‌های یافت‌شده در این صفحه نمایش داده می‌شوند (ممکن است بعضی فقط ویدیو یا فقط صدا باشند)."
   },
   "videoSiteExcluded": {
-    "message": "Prism در این سایت خاموش است (هرگز در این سایت‌ها دریافت نشود)."
+    "message": "ADM در این سایت خاموش است (هرگز در این سایت‌ها دریافت نشود)."
   },
   "videoNoFormats": {
-    "message": "Prism در این صفحه قالب قابل دانلودی پیدا نکرد."
+    "message": "ADM در این صفحه قالب قابل دانلودی پیدا نکرد."
   },
   "videoDeclined": {
-    "message": "Prism ویدیو را نپذیرفت"
+    "message": "ADM ویدیو را نپذیرفت"
   },
   "mediaGone": {
     "message": "مورد رسانه‌ای دیگر وجود ندارد (صفحه تغییر کرده؟)"
@@ -395,5 +395,426 @@
   },
   "quality": {
     "message": "کیفیت"
+  },
+  "withSubtitles": {
+    "message": "با زیرنویس"
+  },
+  "takePart": {
+    "message": "فقط بخشی از آن"
+  },
+  "allQualities": {
+    "message": "همهٔ کیفیت‌ها"
+  },
+  "showInFolder": {
+    "message": "نمایش در پوشه"
+  },
+  "haveAlready": {
+    "message": "این را از قبل دارید"
+  },
+  "pause": {
+    "message": "مکث"
+  },
+  "resume": {
+    "message": "ادامه"
+  },
+  "partStart": {
+    "message": "شروع"
+  },
+  "partEnd": {
+    "message": "پایان"
+  },
+  "partNow": {
+    "message": "لحظهٔ کنونی"
+  },
+  "partGet": {
+    "message": "دریافت این بخش · $value1$",
+    "placeholders": {
+      "value1": {
+        "content": "$1"
+      }
+    }
+  },
+  "partNotReady": {
+    "message": "ویدیو را لحظه‌ای پخش کنید و سپس بخش را انتخاب کنید."
+  },
+  "back": {
+    "message": "بازگشت"
+  },
+  "foundMany": {
+    "message": "$value1$ مورد در این صفحه",
+    "placeholders": {
+      "value1": {
+        "content": "$1"
+      }
+    }
+  },
+  "foundOne": {
+    "message": "۱ مورد در این صفحه"
+  },
+  "foundNone": {
+    "message": "هنوز چیزی اینجا نیست"
+  },
+  "siteOff": {
+    "message": "در این سایت خاموش است"
+  },
+  "siteSwitch": {
+    "message": "استفاده از ADM در این سایت"
+  },
+  "siteOffHint": {
+    "message": "برای دیدن موارد صفحه، از بالا روشنش کنید."
+  },
+  "all": {
+    "message": "همه"
+  },
+  "images": {
+    "message": "تصویر"
+  },
+  "pickHint": {
+    "message": "روی موارد دلخواه کلیک کنید"
+  },
+  "getOne": {
+    "message": "دریافت این مورد"
+  },
+  "getMany": {
+    "message": "دریافت این $value1$ مورد",
+    "placeholders": {
+      "value1": {
+        "content": "$1"
+      }
+    }
+  },
+  "pickAll": {
+    "message": "انتخاب همه"
+  },
+  "pickNone": {
+    "message": "لغو انتخاب"
+  },
+  "lasso": {
+    "message": "کمند"
+  },
+  "lassoHint": {
+    "message": "دور تصویرهای دلخواه خط بکشید"
+  },
+  "lassoHintMore": {
+    "message": "با پیمایش و کشیدن دوباره، بیشتر اضافه کنید"
+  },
+  "lassoOne": {
+    "message": "۱ تصویر انتخاب شد"
+  },
+  "lassoMany": {
+    "message": "$value1$ تصویر انتخاب شد",
+    "placeholders": {
+      "value1": {
+        "content": "$1"
+      }
+    }
+  },
+  "lassoEmpty": {
+    "message": "آنجا تصویری نیست. دوباره بکشید."
+  },
+  "largestVersions": {
+    "message": "بزرگ‌ترین نسخه‌ها"
+  },
+  "asZip": {
+    "message": "به‌صورت ZIP"
+  },
+  "cancel": {
+    "message": "لغو"
+  },
+  "cannotHere": {
+    "message": "مرورگر در این صفحه اجازه نمی‌دهد"
+  },
+  "tonight": {
+    "message": "شبانه"
+  },
+  "tonightHint": {
+    "message": "اگر رایانه روشن باشد ساعت ۱:۰۰ شروع می‌شود"
+  },
+  "tonightOk": {
+    "message": "شب دریافت می‌شود"
+  },
+  "links": {
+    "message": "پیوندها"
+  },
+  "runningNow": {
+    "message": "در حال دریافت"
+  },
+  "waiting": {
+    "message": "در صف"
+  },
+  "paused": {
+    "message": "مکث شده"
+  },
+  "preparing": {
+    "message": "در حال آماده‌سازی"
+  },
+  "timeLeft": {
+    "message": "$value1$ مانده",
+    "placeholders": {
+      "value1": {
+        "content": "$1"
+      }
+    }
+  },
+  "moreInApp": {
+    "message": "$value1$ مورد دیگر در ADM",
+    "placeholders": {
+      "value1": {
+        "content": "$1"
+      }
+    }
+  },
+  "fileForMac": {
+    "message": "نسخهٔ مناسب مک شما پیدا شد"
+  },
+  "fileForWindows": {
+    "message": "نسخهٔ مناسب ویندوز شما پیدا شد"
+  },
+  "fileForLinux": {
+    "message": "نسخهٔ مناسب لینوکس شما پیدا شد"
+  },
+  "fileForAndroid": {
+    "message": "نسخهٔ مناسب گوشی شما پیدا شد"
+  },
+  "fileOutOf": {
+    "message": "فایل درست از میان $value1$ فایل",
+    "placeholders": {
+      "value1": {
+        "content": "$1"
+      }
+    }
+  },
+  "fileChipUnsure": {
+    "message": "برای مک‌های دارای تراشهٔ اپل. برای مک اینتل قدیمی، دیگری را انتخاب کنید."
+  },
+  "chooseOther": {
+    "message": "انتخاب دیگری"
+  },
+  "hideThis": {
+    "message": "پنهان کردن"
+  },
+  "fileHelper": {
+    "message": "نشان دادن فایل درست"
+  },
+  "fileHelperHint": {
+    "message": "در صفحه‌هایی که برای هر نوع رایانه فایلی دارند، فایل مناسب شما را نشان می‌دهد. در PDFهای بازشده، دانلود را پیشنهاد می‌کند."
+  },
+  "pdfOpen": {
+    "message": "دانلود این PDF"
+  },
+  "freezePage": {
+    "message": "ذخیرهٔ صفحه"
+  },
+  "freezeHint": {
+    "message": "کل صفحه در یک فایل: بدون اینترنت و حتی پس از حذف صفحه باز می‌شود."
+  },
+  "freezing": {
+    "message": "در حال گرفتن صفحه…"
+  },
+  "books": {
+    "message": "کتاب‌ها"
+  },
+  "files": {
+    "message": "فایل‌ها"
+  },
+  "format": {
+    "message": "قالب"
+  },
+  "lookBehind": {
+    "message": "یافتن کتاب‌های پشت پیوندها"
+  },
+  "lookBehindHint": {
+    "message": "حداکثر $value1$ صفحهٔ پیوندشده در همین سایت را می‌خواند.",
+    "placeholders": {
+      "value1": {
+        "content": "$1"
+      }
+    }
+  },
+  "lookingBehind": {
+    "message": "$value1$ از $value2$ صفحه خوانده شد · $value3$ کتاب",
+    "placeholders": {
+      "value1": {
+        "content": "$1"
+      },
+      "value2": {
+        "content": "$2"
+      },
+      "value3": {
+        "content": "$3"
+      }
+    }
+  },
+  "stopLooking": {
+    "message": "توقف"
+  },
+  "lookDone": {
+    "message": "$value1$ صفحه خوانده شد · $value2$ کتاب",
+    "placeholders": {
+      "value1": {
+        "content": "$1"
+      },
+      "value2": {
+        "content": "$2"
+      }
+    }
+  },
+  "lookRefused": {
+    "message": "این سایت اجازهٔ خواندن صفحه‌هایش را به برنامه‌ها نمی‌دهد."
+  },
+  "getBook": {
+    "message": "دانلود این کتاب"
+  },
+  "formatsMany": {
+    "message": "$value1$ قالب",
+    "placeholders": {
+      "value1": {
+        "content": "$1"
+      }
+    }
+  },
+  "pdfDirect": {
+    "message": "ارسال مستقیم پیوندهای PDF به ADM"
+  },
+  "pdfDirectHint": {
+    "message": "با کلیک به‌جای باز شدن دانلود می‌شود."
+  },
+  "getPaper": {
+    "message": "دانلود این مقاله"
+  },
+  "browserTook": {
+    "message": "این سایت به ADM اجازه نمی‌دهد"
+  },
+  "browserTookOne": {
+    "message": "مرورگر شما فایل را دانلود می‌کند."
+  },
+  "browserTookMany": {
+    "message": "مرورگر شما $value1$ فایل را دانلود می‌کند.",
+    "placeholders": {
+      "value1": {
+        "content": "$1"
+      }
+    }
+  },
+  "browserRefused": {
+    "message": "مرورگر هم نتوانست فایلی را بگیرد"
+  },
+  "browserRefusedHint": {
+    "message": "$value1$: آن را در خود سایت باز و ذخیره کنید.",
+    "placeholders": {
+      "value1": {
+        "content": "$1"
+      }
+    }
+  },
+  "addSite": {
+    "message": "افزودن این سایت به منبع‌های من"
+  },
+  "addSiteHint": {
+    "message": "از این پس ADM در بخش «کاوش» آن را هم با منبع‌های دیگر جستجو می‌کند"
+  },
+  "siteIsSource": {
+    "message": "در منبع‌های شماست"
+  },
+  "siteBuiltIn": {
+    "message": "ADM از پیش این سایت را جستجو می‌کند"
+  },
+  "teachAgain": {
+    "message": "آموزش دوباره"
+  },
+  "srcLooking": {
+    "message": "در حال بررسی سایت…"
+  },
+  "srcLookingHint": {
+    "message": "جستجوی آن با یکی دو واژه امتحان می‌شود. هنوز چیزی افزوده نشده است."
+  },
+  "srcFound": {
+    "message": "این‌ها پیدا شد. درست است؟"
+  },
+  "srcSends": {
+    "message": "آنچه در «کاوش» جستجو کنید به این سایت هم فرستاده می‌شود: $value1$",
+    "placeholders": {
+      "value1": {
+        "content": "$1"
+      }
+    }
+  },
+  "srcLocal": {
+    "message": "فقط فهرست همین صفحه. واژه‌هایی که جستجو می‌کنید در همین رایانه می‌مانند."
+  },
+  "srcNoFiles": {
+    "message": "در صفحه‌هایی که دیدم فایلی نبود. همچنان می‌توانید نتایج را در سایت باز کنید."
+  },
+  "srcReplaces": {
+    "message": "جای آنچه پیش‌تر آموخته‌اید را می‌گیرد."
+  },
+  "srcAdd": {
+    "message": "افزودن"
+  },
+  "srcReplace": {
+    "message": "جایگزینی"
+  },
+  "srcWrong": {
+    "message": "نادرست است، نشان می‌دهم"
+  },
+  "srcNoSearch": {
+    "message": "جستجوی سایت پیدا نشد"
+  },
+  "srcNoSearchHint": {
+    "message": "چیزی در سایت جستجو کنید و سپس دوباره دکمهٔ ADM را بزنید."
+  },
+  "srcPageOnly": {
+    "message": "فقط افزودن همین صفحه"
+  },
+  "srcNoList": {
+    "message": "نتایج پیدا نشد"
+  },
+  "srcNoListHint": {
+    "message": "یکی را نشان دهید: روی عنوان یک نتیجه کلیک کنید."
+  },
+  "srcShow": {
+    "message": "نشان می‌دهم"
+  },
+  "srcClosed": {
+    "message": "این سایت به برنامه‌ها اجازهٔ ورود نمی‌دهد"
+  },
+  "srcDrawn": {
+    "message": "فقط مرورگر می‌تواند این نتایج را نشان دهد"
+  },
+  "srcInBrowser": {
+    "message": "اگر آن را بیفزایید، «کاوش» جستجویش را در مرورگر باز می‌کند."
+  },
+  "srcTeach": {
+    "message": "روی عنوان یک نتیجه کلیک کنید"
+  },
+  "srcTeachHint": {
+    "message": "با کلیک باز نمی‌شود. Esc لغو می‌کند."
+  },
+  "srcNotLink": {
+    "message": "آنجا پیوندی نیست. روی عنوان یک نتیجه کلیک کنید"
+  },
+  "srcNotSearch": {
+    "message": "جستجو این نیست"
+  },
+  "srcAdded": {
+    "message": "به منبع‌های شما افزوده شد"
+  },
+  "srcAddedHint": {
+    "message": "در ADM، بخش «کاوش»، جستجو کنید."
+  },
+  "srcBusy": {
+    "message": "سایت شلوغ است"
+  },
+  "srcLater": {
+    "message": "کمی بعد دوباره امتحان کنید."
+  },
+  "srcSilent": {
+    "message": "سایت پاسخ نداد"
+  },
+  "srcFailed": {
+    "message": "ADM نتوانست این کار را انجام دهد"
+  },
+  "srcAgainPlease": {
+    "message": "دوباره دکمهٔ ADM را بزنید"
   }
 }

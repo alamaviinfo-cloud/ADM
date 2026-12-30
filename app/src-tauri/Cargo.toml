@@ -5,10 +5,10 @@ edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
 description = "Prism Download Manager"
-default-run = "prism"
+default-run = "adm"
 
 [[bin]]
-name = "prism"
+name = "adm"
 path = "src/main.rs"
 
 [build-dependencies]
@@ -16,10 +16,11 @@ tauri-build = { version = "2.7", features = [] }
 
 [dependencies]
 prism-core = { workspace = true }
+prism-addon-box = { workspace = true }
 prism-native-host = { path = "../../crates/prism-native-host" }
 prism-torrent = { path = "../../crates/prism-torrent" }
 prism-send = { path = "../../crates/prism-send" }
-tauri = { version = "2.12", features = ["tray-icon", "image-png", "macos-private-api"] }
+tauri = { version = "2.12", features = ["tray-icon", "image-png", "macos-private-api", "protocol-asset"] }
 tauri-plugin-single-instance = "2.5"
 tauri-plugin-notification = "2.6"
 tauri-plugin-autostart = "2.7"
@@ -48,6 +49,12 @@ default = []
 
 [target.'cfg(any(windows, target_os = "macos"))'.dependencies]
 drag = "2"
+
+# The drag pasteboard: whether files are being dragged (wheel.rs).
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6"
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSArray", "NSString"] }
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSPasteboard"] }
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"

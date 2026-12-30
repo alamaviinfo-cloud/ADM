@@ -17,7 +17,12 @@ pub(crate) fn build(id: &Identity) -> anyhow::Result<reqwest::Client> {
 }
 
 fn builder() -> reqwest::ClientBuilder {
+    // Files arrive byte for byte.
     reqwest::Client::builder()
+        .no_gzip()
+        .no_brotli()
+        .no_deflate()
+        .no_zstd()
         // Devices on the same network: never through a proxy.
         .no_proxy()
         .tls_info(true)
@@ -25,7 +30,7 @@ fn builder() -> reqwest::ClientBuilder {
         .connect_timeout(Duration::from_secs(4))
         .pool_idle_timeout(Duration::from_secs(20))
         .tcp_nodelay(true)
-        .user_agent(concat!("Prism/", env!("CARGO_PKG_VERSION")))
+        .user_agent(concat!("ADM/", env!("CARGO_PKG_VERSION")))
 }
 
 /// A client that talks to one device only, the one with this fingerprint: anybody else's

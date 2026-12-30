@@ -13,7 +13,7 @@
 //! compute. `challenge: true` in `ipc.json` tells the host to ask; without it (an older app)
 //! the host goes on as before.
 
-use axum::extract::State;
+use axum::extract::{DefaultBodyLimit, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::routing::{get, post};
 use axum::{Json, Router};
@@ -114,7 +114,12 @@ impl IpcServer {
         };
         let app = Router::new()
             .route("/v1/health", get(health))
-            .route("/v1/message", post(message))
+            .route(
+                "/v1/message",
+                // A whole web page may come along ("Freeze the page"), as large as the browser
+                // lets an extension send.
+                post(message).layer(DefaultBodyLimit::max(64 * 1024 * 1024)),
+            )
             .route("/v1/control", post(control))
             .with_state(state);
         let (tx, rx) = tokio::sync::oneshot::channel::<()>();
@@ -157,7 +162,7 @@ impl Drop for IpcServer {
     }
 }
 
-fn random_token() -> String {
+pub(crate) fn random_token() -> String {
     let mut bytes = [0u8; 32];
     getrandom::fill(&mut bytes).expect("OS random source");
     hex::encode(bytes)
@@ -198,9 +203,9 @@ async fn health(
     // but only reveals that Prism runs; the version is shown to authenticated callers.
     let authed = authorized(&state, &headers);
     let mut body = if authed {
-        serde_json::json!({"ok": true, "app": "prism", "version": env!("CARGO_PKG_VERSION")})
+        serde_json::json!({"ok": true, "app": "adm", "version": env!("CARGO_PKG_VERSION")})
     } else {
-        serde_json::json!({"ok": true, "app": "prism"})
+        serde_json::json!({"ok": true, "app": "adm"})
     };
     // The proof that this is the app that wrote ipc.json. It reveals nothing of the token, and
     // the host asks with a new random challenge each time, so answers collected now are no use
@@ -360,10 +365,10 @@ mod tests {
         };
         // Without a challenge, as before (and no version without the token).
         let plain = get(None).await;
-        assert_eq!(plain, serde_json::json!({"ok": true, "app": "prism"}));
+        assert_eq!(plain, serde_json::json!({"ok": true, "app": "adm"}));
         let challenge = "a".repeat(64);
         let proven = get(Some(&challenge)).await;
-        assert_eq!(proven["app"], "prism");
+        assert_eq!(proven["app"], "adm");
         assert_eq!(
             proven["proof"].as_str().unwrap(),
             health_proof(&info.token, &challenge)

@@ -1,7 +1,9 @@
 import { initLanguage, localizeDocument, onLanguageChange, t } from '../shared/i18n';
 import { api, sendInternal } from '../shared/api';
+import { FILE_HELPER_KEY } from '../shared/right-file';
+import { PDF_DIRECT_KEY } from '../shared/shown-file';
 import { MOVABLE_KEY, POSITIONS_KEY, type SavedSpots, normalizeSpots, withoutSites } from '../shared/button-position';
-import { prismMark } from '../shared/icons';
+import { admMark } from '../shared/icons';
 import type { CaptureSettings } from '../shared/protocol';
 import { DEFAULT_SETTINGS, STATE_KEY, type StoredState, normalizeState } from '../shared/settings';
 
@@ -11,7 +13,7 @@ const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as 
 const form = $<HTMLFormElement>('form');
 const status = $<HTMLSpanElement>('status');
 
-$('mark').innerHTML = prismMark(40);
+$('mark').innerHTML = admMark(40);
 
 function setStatus(text: string, kind: '' | 'ok' | 'bad' = ''): void {
   status.textContent = text;
@@ -85,6 +87,8 @@ $('sync').addEventListener('click', async () => {
 // ---- "Let me move the video button" (#366): saved at once, apart from the form ---------------
 
 const movable = $<HTMLInputElement>('movableButton');
+const helper = $<HTMLInputElement>('fileHelper');
+const pdfDirect = $<HTMLInputElement>('pdfDirect');
 const savedSites = $<HTMLElement>('saved-sites');
 const sitesList = $<HTMLUListElement>('sites');
 const removeBtn = $<HTMLButtonElement>('sites-remove');
@@ -123,14 +127,24 @@ function renderSites(): void {
 }
 
 async function loadMovable(): Promise<void> {
-  const r = await api.storage.local.get([MOVABLE_KEY, POSITIONS_KEY]);
+  const r = await api.storage.local.get([MOVABLE_KEY, POSITIONS_KEY, FILE_HELPER_KEY, PDF_DIRECT_KEY]);
   movable.checked = r[MOVABLE_KEY] === true;
+  helper.checked = r[FILE_HELPER_KEY] !== false;
+  pdfDirect.checked = r[PDF_DIRECT_KEY] === true;
   spots = normalizeSpots(r[POSITIONS_KEY]);
   renderSites();
 }
 
 movable.addEventListener('change', () => {
   void api.storage.local.set({ [MOVABLE_KEY]: movable.checked });
+});
+
+helper.addEventListener('change', () => {
+  void api.storage.local.set({ [FILE_HELPER_KEY]: helper.checked });
+});
+
+pdfDirect.addEventListener('change', () => {
+  void api.storage.local.set({ [PDF_DIRECT_KEY]: pdfDirect.checked });
 });
 
 removeBtn.addEventListener('click', async () => {
@@ -143,7 +157,7 @@ removeBtn.addEventListener('click', async () => {
 });
 
 api.storage.onChanged.addListener((changes, area) => {
-  if (area === 'local' && (changes[MOVABLE_KEY] || changes[POSITIONS_KEY])) void loadMovable();
+  if (area === 'local' && (changes[MOVABLE_KEY] || changes[POSITIONS_KEY] || changes[FILE_HELPER_KEY] || changes[PDF_DIRECT_KEY])) void loadMovable();
 });
 
 onLanguageChange(() => {

@@ -12,9 +12,11 @@
 //!
 //! The crate has no dependency on `prism-engine` / `prism-core`.
 
+pub mod china;
 pub mod choices;
 pub mod error;
 pub mod ffmpeg;
+pub mod gallery;
 pub mod index;
 pub mod media;
 pub mod model;
@@ -22,8 +24,10 @@ pub mod plan;
 pub mod probe;
 mod process;
 pub mod progress;
+mod pytools;
 pub mod section;
 mod site;
+pub mod speech;
 pub mod sponsorblock;
 pub mod template;
 pub mod tools;
@@ -311,6 +315,10 @@ impl VideoService {
                 tools::install_deno(&http, &d, &progress).await?;
             }
             Tool::Ffmpeg | Tool::Ffprobe => tools::install_ffmpeg(&http, &d, &progress).await?,
+            Tool::GalleryDl => gallery::ENV.install(&d, &o, &progress).await?,
+            Tool::Uv | Tool::Whisper => {
+                return Err(VideoError::Unsupported(format!("installing {tool} alone")));
+            }
         }
         Ok(tools::tool_info(tool, &d, &o, &self.inner.versions).await)
     }
@@ -375,12 +383,157 @@ impl VideoService {
     /// `ctx.want_playlist`) are listed flat.
     pub async fn probe(&self, url: &str, ctx: &RequestContext) -> Result<Probe> {
         let url = &probe::extractor_url(url);
+        if china::reads(url) {
+            match china::read(url, &self.options()).await {
+                // yt-dlp can still have a way in, with the browser's cookies.
+                Err(e)
+                    if china::ytdlp_may_read(url)
+                        && (ctx.cookies.is_some()
+                            || self.options().cookies_from_browser.is_some()) =>
+                {
+                    tracing::debug!("the share page gave no video: {e}");
+                }
+                r => return r,
+            }
+        }
         match self.probe_opts(url, ctx).await {
             Err(e) => match without_page_cookies(url, ctx, &e) {
                 Some(clean) => self.probe_opts(url, &clean).await,
                 None => Err(e),
             },
             r => r,
+        }
+    }
+
+    /// The pictures of an Instagram post, read without an account. `None`: it has none.
+    pub async fn instagram_pictures(
+        &self,
+        url: &str,
+        ctx: &RequestContext,
+    ) -> Result<Option<GalleryInfo>> {
+        let ytdlp = self.require(Tool::YtDlp)?;
+        let cookie_file = probe::write_cookie_file(url, ctx)?;
+        let mut opts = self.options();
+        // An open post needs no session; reading the browser's asks for the keychain.
+        opts.cookies_from_browser = None;
+        let args = self.build_args(
+            url,
+            ctx,
+            cookie_file.as_ref().map(|f| f.0.as_path()),
+            vec![
+                "-J".into(),
+                "--no-warnings".into(),
+                "--ignore-no-formats-error".into(),
+                "--".into(),
+                url.into(),
+            ],
+            &opts,
+        );
+        let json = probe::run_probe_json(&ytdlp, args).await?;
+        let json: serde_json::Value = serde_json::from_str(&json)?;
+        Ok(gallery::parse_instagram(&json, url))
+    }
+
+    /// The pictures of a post, album, board or profile, read by gallery-dl. It is installed when
+    /// first used, brought up to date when it's old, and once more when a page can't be read
+    /// (the sites change, like for yt-dlp).
+    pub async fn pictures(
+        &self,
+        url: &str,
+        ctx: &RequestContext,
+        progress: impl Fn(ToolProgress) + Send + Sync,
+    ) -> Result<GalleryInfo> {
+        const FRESH: std::time::Duration = std::time::Duration::from_secs(24 * 60 * 60);
+        let env = &gallery::ENV;
+        let d = &self.inner.tools_dir;
+        let opts = self.options();
+        {
+            let _guard = self.inner.install_lock.lock().await;
+            if !env.ready(d) {
+                env.install(d, &opts, &progress).await?;
+            }
+        }
+        let python = env.python(d);
+        let res = gallery::read(&python, url, ctx, &opts).await;
+        if res.is_ok() || env.age(d).is_some_and(|a| a < FRESH) {
+            return res;
+        }
+        {
+            let _guard = self.inner.install_lock.lock().await;
+            if let Err(e) = env.install(d, &opts, &progress).await {
+                tracing::warn!("updating gallery-dl: {e}");
+                return res;
+            }
+        }
+        gallery::read(&python, url, ctx, &opts).await
+    }
+
+    // ------------------------------------------------------------------ speech
+
+    /// The speech recognizer is installed.
+    pub fn speech_ready(&self) -> bool {
+        speech::ready(&self.inner.tools_dir)
+    }
+
+    pub async fn ensure_speech(&self, progress: impl Fn(ToolProgress) + Send + Sync) -> Result<()> {
+        let _guard = self.inner.install_lock.lock().await;
+        if self.speech_ready() {
+            return Ok(());
+        }
+        speech::install(&self.inner.tools_dir, &self.options(), &progress).await
+    }
+
+    /// What is said in a file (see [`speech`]); needs ffmpeg and [`Self::ensure_speech`].
+    pub async fn transcribe(
+        &self,
+        media: &Path,
+        on_progress: impl Fn(f64) + Send + Sync,
+        cancel: &CancellationToken,
+    ) -> Result<speech::Transcript> {
+        let ffmpeg = self.require(Tool::Ffmpeg)?;
+        speech::transcribe(&self.inner.tools_dir, &ffmpeg, media, on_progress, cancel).await
+    }
+
+    /// Saves a part of a file on disk as `out`.
+    pub async fn save_clip(
+        &self,
+        media: &Path,
+        start: f64,
+        end: f64,
+        out: &Path,
+        cancel: &CancellationToken,
+    ) -> Result<()> {
+        speech::clip(&self.require(Tool::Ffmpeg)?, media, start, end, out, cancel).await
+    }
+
+    // ------------------------------------------------------------------ channels
+
+    /// The newest videos of a channel or playlist, `limit` at most, as the site lists them.
+    pub async fn latest(&self, url: &str, limit: usize) -> Result<PlaylistInfo> {
+        let url = &probe::extractor_url(url);
+        let ytdlp = self.require(Tool::YtDlp)?;
+        let ctx = RequestContext {
+            want_playlist: true,
+            ..Default::default()
+        };
+        let read = async |opts: &VideoOptions| {
+            let mut tail = vec!["--playlist-end".to_string(), limit.to_string()];
+            tail.extend(probe::probe_args(url, &ctx));
+            let args = self.build_args(url, &ctx, None, tail, opts);
+            model::parse_probe_json(&probe::run_probe_json(&ytdlp, args).await?)
+        };
+        let opts = self.options();
+        let res = match read(&opts).await {
+            Err(e) if e.is_cookie_read_failure() && opts.cookies_from_browser.is_some() => {
+                read(&without_browser_cookies(&opts, &e)).await
+            }
+            r => r,
+        };
+        match res? {
+            Probe::Playlist(p) => Ok(p),
+            _ => Err(VideoError::Unsupported(
+                "this address is a single video, not a channel or playlist".into(),
+            )),
         }
     }
 

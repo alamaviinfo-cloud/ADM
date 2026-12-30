@@ -1,10 +1,14 @@
-/** Content script (all frames, document_start): bypass modifier + video button. */
+/** Content script (all frames, document_start): bypass modifier, the drop over videos, the file helper. */
 import { api } from '../shared/api';
 import { MOVABLE_KEY, POSITIONS_KEY, normalizeSpots, siteHost, spotFor, withSpot } from '../shared/button-position';
-import { setLanguage } from '../shared/i18n';
+import { setLanguage, t } from '../shared/i18n';
+import { FILE_HELPER_KEY } from '../shared/right-file';
 import { isExcluded } from '../shared/rules';
-import { STATE_KEY, normalizeState } from '../shared/settings';
+import { PDF_DIRECT_KEY } from '../shared/shown-file';
+import { STATE_KEY, activeSettings, normalizeState } from '../shared/settings';
 import { initBypass, setBypassKey } from './bypass';
+import { FileHelper } from './file-helper';
+import { initPdfLinks, setPdfDirect } from './pdf-links';
 import { VideoButton } from './video-button';
 
 declare global {
@@ -17,6 +21,12 @@ if (!window.__prismContentLoaded) {
   window.__prismContentLoaded = true;
   initBypass();
   const button = new VideoButton();
+  // Pages of files are read in the tab itself, not in every advert's frame.
+  const helper = window === window.top ? new FileHelper() : null;
+  initPdfLinks();
+  let helperOn = true;
+  let excluded = false;
+  let pdfDirect = false;
 
   const apply = (raw: unknown) => {
     const st = normalizeState(raw);
@@ -25,7 +35,12 @@ if (!window.__prismContentLoaded) {
     setBypassKey(st.settings.bypassKey);
     button.setVideoSites(st.settings.videoSites);
     button.setStyle(st.settings.videoButtonStyle);
-    const enable = () => button.setEnabled(st.settings.showVideoButton && !isExcluded([location.href], st.settings.excludedSites));
+    excluded = isExcluded([location.href], activeSettings(st).excludedSites);
+    setPdfDirect(pdfDirect && !excluded);
+    const enable = () => {
+      button.setEnabled(st.settings.showVideoButton && !excluded);
+      helper?.setEnabled(helperOn && !excluded);
+    };
     if (document.documentElement) enable();
     else document.addEventListener('DOMContentLoaded', enable, { once: true });
   };
@@ -47,8 +62,10 @@ if (!window.__prismContentLoaded) {
   });
 
   api.storage.local
-    .get([STATE_KEY, MOVABLE_KEY])
+    .get([STATE_KEY, MOVABLE_KEY, FILE_HELPER_KEY, PDF_DIRECT_KEY])
     .then(async (r) => {
+      helperOn = r[FILE_HELPER_KEY] !== false;
+      pdfDirect = r[PDF_DIRECT_KEY] === true;
       apply(r[STATE_KEY]);
       if (r[MOVABLE_KEY] === true) applyMovable(true, (await api.storage.local.get(POSITIONS_KEY))[POSITIONS_KEY]);
     })
@@ -56,6 +73,14 @@ if (!window.__prismContentLoaded) {
   api.storage.onChanged.addListener((changes, area) => {
     if (area !== 'local') return;
     if (changes[STATE_KEY]) apply(changes[STATE_KEY].newValue);
+    if (changes[PDF_DIRECT_KEY]) {
+      pdfDirect = changes[PDF_DIRECT_KEY].newValue === true;
+      setPdfDirect(pdfDirect && !excluded);
+    }
+    if (changes[FILE_HELPER_KEY]) {
+      helperOn = changes[FILE_HELPER_KEY].newValue !== false;
+      helper?.setEnabled(helperOn && !excluded);
+    }
     if (changes[MOVABLE_KEY] || (movable && changes[POSITIONS_KEY])) {
       const on = changes[MOVABLE_KEY] ? changes[MOVABLE_KEY].newValue : movable;
       if (on !== true) applyMovable(false, undefined);
@@ -64,7 +89,10 @@ if (!window.__prismContentLoaded) {
     }
   });
   // Context menu "Download with Prism" on a video that has no downloadable URL (blob:).
-  api.runtime.onMessage.addListener((msg: { kind?: string } | undefined, _sender, sendResponse) => {
+  api.runtime.onMessage.addListener((msg: { kind?: string; count?: number; name?: string } | undefined, _sender, sendResponse) => {
+    if (msg?.kind === 'pdfHeard') helper?.fileHeard();
+    if (msg?.kind === 'browserTook') helper?.say(t('browserTook'), (msg.count ?? 1) > 1 ? t('browserTookMany', String(msg.count)) : t('browserTookOne'));
+    if (msg?.kind === 'browserRefused') helper?.say(t('browserRefused'), t('browserRefusedHint', msg.name ?? ''));
     if (msg?.kind !== 'showVideoMenu') return false;
     sendResponse({ ok: button.openForContextMenu() });
     return false;

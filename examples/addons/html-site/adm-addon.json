@@ -1,0 +1,15 @@
+{
+  "id": "internet-standards",
+  "name": "Internet standards",
+  "version": "1.0.0",
+  "api": 1,
+  "author": "ADM",
+  "home": "https://datatracker.ietf.org",
+  "license": "MIT",
+  "about": {
+    "en": "The papers the internet is built by (RFCs), as text and PDF.",
+    "tr": "İnternetin temelindeki belgeler (RFC), metin ve PDF olarak."
+  },
+  "hosts": ["datatracker.ietf.org"],
+  "source": { "kinds": ["document"] }
+}

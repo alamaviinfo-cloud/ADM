@@ -1,20 +1,22 @@
-import { checkForUpdates } from "../UpdateBanner";
+import { checkForUpdates, useUpdateSource } from "../UpdateBanner";
 import { SIDEBAR_SECTIONS } from "../Sidebar";
 import { TOOLBAR_TOOLS } from "../Toolbar";
 import { BrowserConnect, useExtensionStatus } from "../BrowserConnect";
 import { type ReactNode, type RefObject, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ListField, NumberField, RateField, Row, Segmented, Select, Slider, Switch, TextField } from "../../components/Controls";
 import { ColorPicker } from "../../components/ColorPicker";
-import { BrandTile, LogoMark } from "../../components/LogoMark";
+import { AdmMark } from "../../components/AdmMark";
+import { SlideMark } from "../../components/SlideMark";
 import { Icon, type IconName } from "../../design/icons";
 import { type DeepPartial, patchSettings } from "../../lib/actions";
 import { api, type HfContext, type IntegrationStatus, type ToolStatus } from "../../lib/api";
 import { inkOn, parseHex, setCustomAccent } from "../../lib/color";
 import { formatAgo, formatDate, formatScheduleDateTime } from "../../lib/format";
-import { getLanguage, getLocale, LANGUAGES, t, tk } from "../../lib/i18n";
+import { getLanguage, getLocale, LANGUAGES, t, tk, tr } from "../../lib/i18n";
 import { needsRepair } from "../../lib/integration";
 import { neverOpens, normalizeType } from "../../lib/openTypes";
-import { DISCORD_URL, openUrl, REPO_URL } from "../../lib/links";
+import { APP_NAME, EXTENSION_STORE_URL, HAS_ANNOUNCEMENTS } from "../../lib/brand";
+import { DISCORD_URL, openUrl, PRISM_URL, REPO_URL } from "../../lib/links";
 import { categoryIcon, displayName } from "../../lib/present";
 import { COMPLETE_SOUNDS, SOUND_FILE_EXTENSIONS } from "../../lib/sounds";
 import { playSound, useApp } from "../../lib/store";
@@ -158,7 +160,8 @@ export function SettingsSheet({ section }: { section?: string }) {
           )}
         </label>
         <nav aria-label={t("Settings sections")}>
-          {!list.length && !fold(t("Join Discord")).includes(query) && <p className="snav__none">{t("No matches for “{search}”", { search: q.trim() })}</p>}
+          <SlideMark chosen='.side-item[aria-current="true"]' />
+          {!list.length && !(DISCORD_URL && fold(t("Join Discord")).includes(query)) && <p className="snav__none">{t("No matches for “{search}”", { search: q.trim() })}</p>}
           {list.map((x) => (
             <div key={x.id}>
               {x.group && !query && <div className="grp" />}
@@ -169,8 +172,8 @@ export function SettingsSheet({ section }: { section?: string }) {
             </div>
           ))}
         </nav>
-        {(!query || fold(t("Join Discord")).includes(query)) && (
-          <button type="button" className="side-item snav__discord" data-tip={t("Opens the invitation to the Prism server")} onClick={() => void attempt(openUrl(DISCORD_URL))}>
+        {DISCORD_URL && (!query || fold(t("Join Discord")).includes(query)) && (
+          <button type="button" className="side-item snav__discord" data-tip={t("Opens the invitation to the Prism server")} onClick={() => void attempt(openUrl(DISCORD_URL!))}>
             <DiscordLogo />
             <span className="side-item__label">{t("Join Discord")}</span>
             <Icon name="external" size={13} className="snav__out" />
@@ -307,6 +310,7 @@ const Toggle = ({ title, hint, value, onChange, disabled }: { title: string; hin
 );
 
 function SectionBody({ id, s }: { id: string; s: Settings }) {
+  const hasUpdates = !!useUpdateSource();
   switch (id) {
     case "general": {
       // macOS calls the notification area the menu bar, and the texts say so everywhere else.
@@ -392,13 +396,17 @@ function SectionBody({ id, s }: { id: string; s: Settings }) {
               value={s.general.hideTrayIcon}
               onChange={(v) => save({ general: { hideTrayIcon: v } })}
             />
+            <Toggle title={t("Floating drop")} hint={t("A small drop on top of other windows fills while files download, and hides when nothing does")} value={s.general.floatingDrop} onChange={(v) => save({ general: { floatingDrop: v } })} />
+            {mac && (
+              <Toggle title={t("Wheel while dragging files")} hint={t("Hold Shift while you drag a file: turn it into MP3, make it smaller or send it to your phone")} value={s.general.dragWheel} onChange={(v) => save({ general: { dragWheel: v } })} />
+            )}
             {mac && (
               <Toggle title={t("Hide the Dock icon")} hint={t("While Prism waits in the menu bar. The icon is back while its window is open")} value={s.general.hideDockIcon} onChange={(v) => save({ general: { hideDockIcon: v } })} />
             )}
           </Group>
-          <Group title={t("Updates")}>
-            <Toggle title={t("Check for updates automatically")} hint={t("Prism asks before installing; it restarts by itself and your downloads continue")} value={s.general.checkUpdates} onChange={(v) => save({ general: { checkUpdates: v } })} />
-            <Toggle
+          {(hasUpdates || HAS_ANNOUNCEMENTS) && <Group title={t("Updates")}>
+            {hasUpdates && <Toggle title={t("Check for updates automatically")} hint={t("Prism asks before installing; it restarts by itself and your downloads continue")} value={s.general.checkUpdates} onChange={(v) => save({ general: { checkUpdates: v } })} />}
+            {HAS_ANNOUNCEMENTS && <Toggle
               title={t("Show announcements")}
               hint={t("Now and then, news from Prism's authors, like a new community or a survey. Prism downloads one small file from GitHub for them and sends nothing about you.")}
               value={s.announcements?.enabled ?? true}
@@ -406,8 +414,8 @@ function SectionBody({ id, s }: { id: string; s: Settings }) {
                 await patchSettings({ announcements: { enabled: v } });
                 if (v) void api.announcementsCheck().catch(() => undefined);
               }}
-            />
-          </Group>
+            />}
+          </Group>}
           <Group title={t("Windows")}>
             <Toggle title={t("Show the Download File dialog")} hint={t("Off = new downloads start immediately with default settings")} value={s.general.showCaptureDialog} onChange={(v) => save({ general: { showCaptureDialog: v } })} />
             {s.general.showCaptureDialog && (
@@ -747,8 +755,8 @@ function SectionBody({ id, s }: { id: string; s: Settings }) {
     case "security":
       return (
         <Group title={t("Scan finished downloads")}>
-          {IS_WINDOWS && (
-            <Toggle title={t("Mark files as downloaded from the internet")} hint={t("Windows SmartScreen and Office then check them before they open")} value={s.downloads.markOfTheWeb} onChange={(v) => save({ downloads: { markOfTheWeb: v } })} />
+          {(IS_WINDOWS || IS_MAC) && (
+            <Toggle title={t("Mark files as downloaded from the internet")} hint={IS_MAC ? t("macOS then checks them before they open") : t("Windows SmartScreen and Office then check them before they open")} value={s.downloads.markOfTheWeb} onChange={(v) => save({ downloads: { markOfTheWeb: v } })} />
           )}
           <Toggle title={t("Scan with an antivirus")} value={s.antivirus.enabled} onChange={(v) => save({ antivirus: { enabled: v } })} />
           <Row title={t("Scanner")}>
@@ -831,6 +839,7 @@ function SecondaryDownloadSetting({ preference }: { preference?: Settings["downl
 // ---- sections with more logic -------------------------------------------------------
 
 export const ACCENTS = [
+  ["blue", tk("Blue"), "#2f7ee6", "#1f70dc"],
   ["prism", "Prism", "#6461f2", "#5653ea"],
   ["cyan", tk("Cyan"), "#36c5e6", "#0b7fa0"],
   ["emerald", tk("Emerald"), "#2fc489", "#087f53"],
@@ -954,11 +963,11 @@ function VideoButtonLook({ s }: { s: Settings }) {
             <span className="tprev vprev" aria-hidden="true">
               {v === "full" ? (
                 <span className="vprev__btn vprev__pill">
-                  <LogoMark size={13} /> {t("Download")} <Icon name="chevron-down" size={11} />
+                  <AdmMark size={13} /> {t("Download")} <Icon name="chevron-down" size={11} />
                 </span>
               ) : (
                 <span className="vprev__btn vprev__round">
-                  <LogoMark size={15} />
+                  <AdmMark size={15} />
                 </span>
               )}
             </span>
@@ -1310,7 +1319,7 @@ function BrowserIntegration() {
           </b>
           <div className="t-small">
             {status?.extensionOutdated
-              ? status.extensionInstallType === "development"
+              ? EXTENSION_STORE_URL && status.extensionInstallType === "development"
                 ? t("This one was added by hand and doesn't update by itself. Prism's extension is now in the Chrome Web Store: remove this one and add it from the store (steps below).")
                 : t("Browsers don't reload an unpacked extension's files by themselves. Click ↻ Reload next to Prism on the extensions page, or restart the browser; if it stays old, remove it and load it again from the folder below.")
               : status?.lastSeen
@@ -1668,7 +1677,7 @@ function CodeRow({ title, hint, code }: { title: string; hint?: ReactNode; code:
 }
 
 /** AI agents (MCP) and scripts (the command line) control Prism through its helper program
- *  (prism-native-host), once the user lets them (#232). */
+ *  (adm-native-host), once the user lets them (#232). */
 function Automation({ s }: { s: Settings }) {
   const [host, setHost] = useState<string | null>(null);
   useEffect(() => {
@@ -1677,13 +1686,13 @@ function Automation({ s }: { s: Settings }) {
       () => undefined,
     );
   }, []);
-  const path = host || "prism-native-host";
-  const mcp = JSON.stringify({ mcpServers: { prism: { command: path, args: ["mcp"] } } }, null, 2).replace(/\[\s+"mcp"\s+\]/, '["mcp"]');
+  const path = host || "adm-native-host";
+  const mcp = JSON.stringify({ mcpServers: { adm: { command: path, args: ["mcp"] } } }, null, 2).replace(/\[\s+"mcp"\s+\]/, '["mcp"]');
   const examples = [
-    "prism-native-host add https://example.com/file.zip --wait",
-    "prism-native-host list --status active",
-    "prism-native-host limit 2M",
-    "prism-native-host help commands",
+    "adm-native-host add https://example.com/file.zip --wait",
+    "adm-native-host list --status active",
+    "adm-native-host limit 2M",
+    "adm-native-host help commands",
   ].join("\n");
   return (
     <>
@@ -1697,7 +1706,7 @@ function Automation({ s }: { s: Settings }) {
       </Group>
       <Group title={t("AI agents (MCP)")}>
         <CodeRow title={t("MCP server")} hint={t("Add this to your agent's MCP settings (Claude, Cursor, VS Code and other apps with MCP).")} code={mcp} />
-        <CodeRow title="Claude Code" code={`claude mcp add prism -- "${path}" mcp`} />
+        <CodeRow title="Claude Code" code={`claude mcp add adm -- "${path}" mcp`} />
         <Row title={t("What agents can do")} hint={t("Download files, videos and magnet links, follow downloads and wait for them, pause, resume, take them off the list, start queues, set a speed limit and read statistics.")} />
       </Group>
       <Group title={t("Command line")}>
@@ -1720,6 +1729,7 @@ export const SHORTCUTS: [string, string][] = [
   ["Ctrl C", tk("Copy links of selected")],
   ["Ctrl L", tk("Toggle speed limiter")],
   ["Ctrl ,", tk("Settings")],
+  ["Ctrl Alt S", tk("Collapse sidebar")],
   ["Ctrl Shift M", tk("Mini window")],
   ["Ctrl + / Ctrl - / Ctrl 0", tk("Bigger / smaller interface / back to its size")],
   ["↑ ↓ Home End", tk("Move selection (Shift extends)")],
@@ -1749,16 +1759,19 @@ function Shortcuts() {
 }
 
 function About() {
+  const hasUpdates = !!useUpdateSource();
   const version = useApp((st) => st.version);
   return (
     <div className="about">
-      <BrandTile size={72} />
-      <h2>Prism</h2>
+      <AdmMark size={72} />
+      <h2>{APP_NAME}</h2>
       <p className="text-secondary">{t("Version {version}", { version })}</p>
       <div className="inline" style={{ justifyContent: "center" }}>
-        <button type="button" className="btn" onClick={() => void checkForUpdates(true)}>
-          <Icon name="refresh-url" size={15} /> {t("Check for updates")}
-        </button>
+        {hasUpdates && (
+          <button type="button" className="btn" onClick={() => void checkForUpdates(true)}>
+            <Icon name="refresh-url" size={15} /> {t("Check for updates")}
+          </button>
+        )}
         <button type="button" className="btn btn--ghost" onClick={() => useUi.getState().openSheet({ kind: "whatsnew" })}>
           <Icon name="star" size={15} /> {t("What's new")}
         </button>
@@ -1767,7 +1780,7 @@ function About() {
       <button type="button" className="linkbtn about__star" onClick={() => void openUrl(REPO_URL)}>
         {t("Prism is open source. Star it on GitHub")}
       </button>
-      <p className="t-small text-tertiary">{t("Inter and JetBrains Mono are used under the SIL Open Font License. yt-dlp, ffmpeg and librqbit are separate projects under their own licenses.")}</p>
+      <p className="t-small text-tertiary">{tr("Built on {name}", { name: <button type="button" className="linkbtn" onClick={() => void openUrl(PRISM_URL)}>Prism</button> })}. {t("Inter and JetBrains Mono are used under the SIL Open Font License. yt-dlp, ffmpeg and librqbit are separate projects under their own licenses.")}</p>
     </div>
   );
 }

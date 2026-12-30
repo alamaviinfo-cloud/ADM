@@ -1,0 +1,15 @@
+{
+  "id": "own-archive",
+  "name": "My own archive",
+  "version": "1.0.0",
+  "api": 1,
+  "author": "Your name",
+  "home": "https://archive.example.org",
+  "license": "CC0-1.0",
+  "about": {
+    "en": "Letters and recordings of my family, free for everybody.",
+    "tr": "Ailemin mektupları ve ses kayıtları, herkese açık."
+  },
+  "hosts": ["archive.example.org"],
+  "source": { "kinds": ["document"] }
+}

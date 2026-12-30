@@ -7,6 +7,7 @@
 import { api } from '../shared/api';
 import { type MediaItem, addMedia, classifyMedia, isIgnoredMediaUrl, mediaKey, mediaName, qualityFromUrl, streamRowCount, totalSize } from '../shared/media';
 import { setTabCount } from './badge';
+import { forget, heard } from './open-file';
 import { requestById } from './requests';
 
 const SNIFF_TYPES = ['media', 'xmlhttprequest', 'other', 'object', 'main_frame', 'sub_frame'] as chrome.webRequest.ResourceType[];
@@ -76,6 +77,7 @@ function persist(tabId: number): void {
 }
 
 export function clearTab(tabId: number, keepUrl?: string): void {
+  forget(tabId);
   const cur = tabs.get(tabId) ?? [];
   const kept = keepUrl ? cur.filter((m) => m.url === keepUrl) : [];
   tabs.set(tabId, kept);
@@ -105,10 +107,15 @@ export function initSniffer(): void {
       if (d.tabId < 0 || d.statusCode < 200 || d.statusCode >= 300) return;
       if (isIgnoredMediaUrl(d.url)) return;
       const contentType = header(d.responseHeaders, 'content-type');
+      const total = () => totalSize(d.statusCode, header(d.responseHeaders, 'content-length'), header(d.responseHeaders, 'content-range'));
+      // The page's card asks once it's there; one that is there already is told.
+      if (heard(d.tabId, { url: d.url, contentType, type: d.type, size: total() })) {
+        api.tabs.sendMessage(d.tabId, { kind: 'pdfHeard' }, { frameId: 0 }).catch(() => {});
+      }
       const cls = classifyMedia({ url: d.url, contentType, resourceType: d.type });
       if (!cls) return;
       // A top-level HTML-ish navigation is never media; a direct .mp4 navigation is.
-      const size = totalSize(d.statusCode, header(d.responseHeaders, 'content-length'), header(d.responseHeaders, 'content-range'));
+      const size = total();
       const req = requestById(d.requestId);
       const headers: Record<string, string> = {};
       if (req?.referer) headers.Referer = req.referer;
@@ -153,6 +160,7 @@ export function initSniffer(): void {
   api.tabs.onRemoved.addListener((tabId) => {
     tabs.delete(tabId);
     pages.delete(tabId);
+    forget(tabId);
     session?.remove(keyFor(tabId)).catch(() => {});
   });
 }

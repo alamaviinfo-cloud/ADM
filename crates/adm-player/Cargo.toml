@@ -1,0 +1,26 @@
+[package]
+name = "adm-player"
+description = "ADM's film window: VLC's engine below, ADM's controls above"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish = false
+
+[dependencies]
+anyhow.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+[target.'cfg(target_os = "macos")'.dependencies]
+libloading = "0.8"
+objc2 = "0.6"
+objc2-app-kit = { version = "0.3", features = ["NSView", "NSResponder", "NSColor", "NSWindow", "NSButton", "NSControl", "NSOpenPanel", "NSSavePanel", "NSPanel", "NSApplication", "NSWorkspace"] }
+objc2-foundation = "0.3"
+objc2-quartz-core = { version = "0.3", features = ["CALayer"] }
+objc2-core-graphics = "0.3"
+tao = { version = "0.37", default-features = false, features = ["rwh_06"] }
+wry = { version = "0.57", default-features = false, features = ["os-webview"] }
+
+[dev-dependencies]
+tempfile.workspace = true

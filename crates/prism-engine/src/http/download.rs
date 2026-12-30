@@ -464,6 +464,7 @@ async fn setup(
             ctx.set_validators(Validators {
                 total,
                 etag: probe.info.etag.clone(),
+                last_modified: probe.info.last_modified.clone(),
                 ranged,
                 content_md5: probe.content_md5.clone(),
             });
@@ -578,6 +579,7 @@ async fn setup_resume(
     ctx.set_validators(Validators {
         total: Some(total),
         etag: state.etag.clone(),
+        last_modified: state.last_modified.clone(),
         ranged: true,
         content_md5: None,
     });

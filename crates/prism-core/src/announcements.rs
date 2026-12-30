@@ -12,10 +12,10 @@ use serde_json::Value;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-/// Where the announcements live. `PRISM_ANNOUNCEMENTS_URL` points elsewhere (an `https://`
+/// Where the announcements live: nowhere until ADM has a feed of its own (Prism's authors write for
+/// Prism; the window's `HAS_ANNOUNCEMENTS` goes with it). `ADM_ANNOUNCEMENTS_URL` points elsewhere (an `https://`
 /// address or a local file) to try one before it's published.
-pub const FEED_URL: &str =
-    "https://raw.githubusercontent.com/FortoGraphy/prism-updates/main/announcements.json";
+pub const FEED_URL: Option<&str> = None;
 
 /// A feed bigger than this is not read.
 const MAX_BYTES: usize = 512 * 1024;
@@ -62,13 +62,13 @@ fn save_cache(dir: &Path, cache: &Cache) {
     }
 }
 
-/// The feed's address: the published one, or the one `PRISM_ANNOUNCEMENTS_URL` names.
-pub fn feed_url() -> String {
-    std::env::var("PRISM_ANNOUNCEMENTS_URL")
+/// The feed's address: the published one, or the one `ADM_ANNOUNCEMENTS_URL` names.
+pub fn feed_url() -> Option<String> {
+    std::env::var("ADM_ANNOUNCEMENTS_URL")
         .ok()
         .map(|s| s.trim().to_string())
         .filter(|s| !s.is_empty())
-        .unwrap_or_else(|| FEED_URL.to_string())
+        .or_else(|| FEED_URL.map(str::to_string))
 }
 
 /// A feed in the expected shape, trimmed to what the window can use: `{"announcements": [...]}`
@@ -102,7 +102,7 @@ async fn fetch(core: &Core, url: &str, etag: Option<&str>) -> anyhow::Result<Fet
         return Ok(Fetched::New(serde_json::from_slice(&bytes)?, None));
     }
     let mut builder = reqwest::Client::builder()
-        .user_agent(format!("Prism/{}", env!("CARGO_PKG_VERSION")))
+        .user_agent(format!("ADM/{}", env!("CARGO_PKG_VERSION")))
         .connect_timeout(Duration::from_secs(8))
         .timeout(Duration::from_secs(15));
     if let Some(proxy) = core.proxy_url_for(url) {
@@ -145,7 +145,7 @@ async fn fetch(core: &Core, url: &str, etag: Option<&str>) -> anyhow::Result<Fet
 /// one kept from before when the network fails. `None`: never received.
 pub async fn check(core: &Core, min_age: Duration) -> Option<Value> {
     let dir = core.data_dir().to_path_buf();
-    let url = feed_url();
+    let url = feed_url()?;
     let mut cache = load_cache(&dir);
     if cache.url != url {
         cache = Cache {
@@ -179,7 +179,8 @@ pub async fn check(core: &Core, min_age: Duration) -> Option<Value> {
 /// Whether the feed came less than `age` ago (`false`: the last try failed).
 pub fn received_within(dir: &Path, age: Duration) -> bool {
     let cache = load_cache(dir);
-    cache.url == feed_url() && cache.newer_than(age, chrono::Utc::now().timestamp_millis())
+    Some(&cache.url) == feed_url().as_ref()
+        && cache.newer_than(age, chrono::Utc::now().timestamp_millis())
 }
 
 #[cfg(test)]
@@ -232,7 +233,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         assert_eq!(load_cache(dir.path()), Cache::default());
         let cache = Cache {
-            url: FEED_URL.into(),
+            url: "https://example.org/announcements.json".into(),
             etag: Some("\"abc\"".into()),
             feed: Some(serde_json::json!({ "announcements": [] })),
             checked: 42,

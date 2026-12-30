@@ -8,6 +8,7 @@ import "./styles/main.css";
 import "./styles/windows.css";
 import "./styles/sheets.css";
 import "./styles/guide.css";
+import "./styles/adm.css";
 import { App } from "./App";
 import { IS_MAC, IS_WINDOWS } from "./lib/platform";
 

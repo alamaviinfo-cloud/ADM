@@ -1,23 +1,25 @@
-import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
-import { flushSync } from "react-dom";
-import { BrandTile } from "../components/LogoMark";
+import { type ReactNode, type RefObject, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { AdmMark } from "../components/AdmMark";
 import { openMenuAt } from "../components/MenuHost";
-import { Sparkline } from "../components/Visuals";
+import { SlideMark } from "../components/SlideMark";
 import { Icon, type IconName } from "../design/icons";
-import { actions, patchSettings } from "../lib/actions";
-import { api, type IntegrationStatus } from "../lib/api";
-import { formatBytes, formatSpeed } from "../lib/format";
-import { t, tr } from "../lib/i18n";
+import { patchSettings } from "../lib/actions";
+import { useAddons } from "../lib/addons";
+import { api } from "../lib/api";
+import { APP_NAME } from "../lib/brand";
+import { t } from "../lib/i18n";
 import { categoryIcon, displayName } from "../lib/present";
-import { Ring } from "../lib/ring";
 import { type AppState, counts, useApp, type View } from "../lib/store";
+import { openFind } from "../lib/spoken";
 import { openSend, openTools, selectedFilePaths, selectedMediaPaths } from "../lib/tools";
 import { attempt, useUi } from "../lib/ui";
 import { openFolderLabel } from "../lib/platform";
+import { AddonIcon } from "./AddonCard";
+import { BrowserCard, SpeedCard } from "./StatusCards";
 
 const same = (a: View, b: View) => a.kind === b.kind && ("id" in a ? a.id : "") === ("id" in b ? b.id : "");
 
-function NavItem({ view, icon, label, extra, onContext }: { view: View; icon: IconName; label: string; extra?: ReactNode; onContext?: (e: React.MouseEvent) => void }) {
+function NavItem({ view, icon, own, label, extra, onContext }: { view: View; icon?: IconName; own?: ReactNode; label: string; extra?: ReactNode; onContext?: (e: React.MouseEvent) => void }) {
   const current = useApp((s) => same(s.view, view));
   const rail = useUi((s) => s.sidebarCollapsed);
   return (
@@ -36,7 +38,7 @@ function NavItem({ view, icon, label, extra, onContext }: { view: View; icon: Ic
         })
       }
     >
-      <Icon name={icon} size={16} />
+      {own ?? (icon && <Icon name={icon} size={18} />)}
       <span className="side-item__label">{label}</span>
       {extra}
     </button>
@@ -50,7 +52,7 @@ function ToolItem({ icon, label, tab }: { icon: IconName; label: string; tab: "c
   const rail = useUi((s) => s.sidebarCollapsed);
   return (
     <button type="button" className="side-item" aria-label={rail ? label : undefined} data-tip={rail ? label : undefined} onClick={() => openTools({ tab, paths: selectedMediaPaths() })}>
-      <Icon name={icon} size={16} />
+      <Icon name={icon} size={18} />
       <span className="side-item__label">{label}</span>
     </button>
   );
@@ -64,36 +66,40 @@ export const SIDEBAR_SECTIONS = [
   ["grabber", "Grabber", "grabber"],
 ] as const;
 
-/** WebView2 (Windows) and the browser preview: Chromium. WebKit (macOS, Linux) is left out: its
- *  View Transitions are new, and the toggle there stays instant. */
-const CHROMIUM = typeof navigator !== "undefined" && /Chrome\//.test(navigator.userAgent);
-
-/**
- * Collapses or expands the sidebar, with the downloads pane following its edge over a moment
- * (PR #379). The View Transitions API animates snapshots, so the glass and the long list change
- * their layout once, not every frame. Instant with reduced motion (Prism's setting, the system's
- * or lightweight mode: the root's `reduce-motion` class has them all), on WebKit, and where the
- * API is missing. The panels get their transition names only for the moment it runs.
- */
-function toggleSidebar() {
-  const toggle = () => {
-    const ui = useUi.getState();
-    ui.setSidebarCollapsed(!ui.sidebarCollapsed);
-  };
-  const root = document.documentElement;
-  if (!CHROMIUM || !document.startViewTransition || root.classList.contains("reduce-motion")) {
-    toggle();
-    return;
-  }
-  root.classList.add("sidebar-moving");
-  // Commit both panels before the webview captures the new layout.
-  const transition = document.startViewTransition(() => flushSync(toggle));
-  // A transition skipped (a quick second click) rejects these; the toggle happened all the same.
-  transition.ready.catch(() => {});
-  transition.finished.catch(() => {}).finally(() => root.classList.remove("sidebar-moving"));
+/** Folds the sidebar into its icon rail, or opens it again (`useSideEdge` moves it there). */
+export function toggleSidebar() {
+  const ui = useUi.getState();
+  ui.setSidebarCollapsed(!ui.sidebarCollapsed);
 }
 
-export function Sidebar() {
+/** Behind the view that is open; drawn again whenever that changes. */
+function NavMark() {
+  useApp((s) => s.view);
+  return <SlideMark chosen='.side-item[aria-current="true"]' />;
+}
+
+/** Its height follows what is in it, softly: the cards change shape when the sidebar folds. */
+function Grow({ children }: { children: ReactNode }) {
+  const box = useRef<HTMLDivElement>(null);
+  const inner = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const fit = () => {
+      if (box.current && inner.current) box.current.style.height = `${inner.current.offsetHeight}px`;
+    };
+    fit();
+    const ro = new ResizeObserver(fit);
+    ro.observe(inner.current!);
+    return () => ro.disconnect();
+  }, []);
+  return (
+    <div className="side-grow" ref={box}>
+      <div ref={inner}>{children}</div>
+    </div>
+  );
+}
+
+/** `cards`: the speed and browser cards live here when the activity column isn't shown. */
+export function Sidebar({ cards, edge }: { cards: boolean; edge: RefObject<HTMLElement | null> }) {
   const items = useApp((s) => s.items);
   const c = useMemo(() => counts({ items } as AppState), [items]);
   const categories = useApp((s) => s.categories);
@@ -113,6 +119,8 @@ export function Sidebar() {
   }, [showQueues, showGrabber]);
   const queues = useApp((s) => s.queues);
   const projects = useApp((s) => s.grabberProjects);
+  // Add-ons with pages of their own.
+  const paged = useAddons((s) => s.list).filter((a) => a.on && a.screens.length > 0);
   const ui = useUi.getState;
   // #239: the sidebar as a narrow icon rail, kept per viewer between launches.
   const rail = useUi((s) => s.sidebarCollapsed);
@@ -137,7 +145,7 @@ export function Sidebar() {
       nav.removeEventListener("scroll", check);
       ro.disconnect();
     };
-  }, [categories.length, queues.length, projects.length]);
+  }, [categories.length, queues.length, projects.length, paged.length]);
 
   const categoryMenu = (id: string) => (e: React.MouseEvent) => {
     const cat = useApp.getState().categories.find((x) => x.id === id);
@@ -163,11 +171,11 @@ export function Sidebar() {
   };
 
   return (
-    <aside className="sidebar glass" aria-label={t("Library")} data-collapsed={rail || undefined}>
-      <div className="brand" data-tauri-drag-region>
-        <BrandTile size={28} />
-        <span className="brand__name" data-tauri-drag-region>
-          Prism
+    <aside ref={edge} className="sidebar glass" aria-label={t("Library")} data-rail={rail || undefined} data-tauri-drag-region="deep">
+      <div className="brand">
+        <AdmMark size={30} />
+        <span className="brand__name">
+          {APP_NAME}
         </span>
         <button
           type="button"
@@ -175,12 +183,19 @@ export function Sidebar() {
           aria-label={rail ? t("Expand sidebar") : t("Collapse sidebar")}
           aria-expanded={!rail}
           data-tip={rail ? t("Expand sidebar") : t("Collapse sidebar")}
+          data-kbd="Ctrl Alt S"
           onClick={toggleSidebar}
         >
           <Icon name="sidebar" size={16} />
         </button>
       </div>
       <nav className="nav" ref={navRef} data-more-below={moreBelow || undefined} data-more-above={moreAbove || undefined}>
+        <NavMark />
+        <NavItem view={{ kind: "hub" }} icon="compass" label={t("Discover")} />
+        <NavItem view={{ kind: "addons" }} icon="puzzle" label={t("Add-ons")} />
+        {paged.map((a) => (
+          <NavItem key={a.id} view={{ kind: "addon", id: a.id }} own={<AddonIcon addon={a} size={18} bare />} label={a.name} />
+        ))}
         <NavItem view={{ kind: "all" }} icon="all" label={t("All downloads")} extra={<Count n={c.all} />} />
         <NavItem view={{ kind: "status", id: "unfinished" }} icon="unfinished" label={t("Unfinished")} extra={<Count n={c.unfinished} />} />
         <NavItem view={{ kind: "status", id: "finished" }} icon="finished" label={t("Finished")} extra={<Count n={c.finished} />} />
@@ -226,14 +241,26 @@ export function Sidebar() {
           <>
             <Section title={t("Tools")} />
             <button type="button" className="side-item" title={t("Send files and text to devices nearby")} aria-label={rail ? t("Prism Send") : undefined} data-tip={rail ? t("Prism Send") : undefined} onClick={() => openSend(selectedFilePaths())}>
-              <Icon name="send" size={16} />
+              <Icon name="send" size={18} />
               <span className="side-item__label">{t("Prism Send")}</span>
               <span className="badge badge--accent side-beta">{t("Beta")}</span>
             </button>
+            <button type="button" className="side-item" title={t("Send links from your phone, wherever you are")} aria-label={rail ? t("From your phone") : undefined} data-tip={rail ? t("From your phone") : undefined} onClick={() => void attempt(api.openWindow("phone"))}>
+              <Icon name="phone" size={18} />
+              <span className="side-item__label">{t("From your phone")}</span>
+            </button>
             <ToolItem icon="convert" label={t("Convert")} tab="convert" />
             <ToolItem icon="shrink" label={t("Make smaller")} tab="shrink" />
+            <button type="button" className="side-item" title={t("Find the second somebody said it")} aria-label={rail ? t("Search inside videos") : undefined} data-tip={rail ? t("Search inside videos") : undefined} onClick={() => void openFind()}>
+              <Icon name="search" size={18} />
+              <span className="side-item__label">{t("Search inside videos")}</span>
+            </button>
+            <button type="button" className="side-item" title={t("New videos come by themselves")} aria-label={rail ? t("Followed channels") : undefined} data-tip={rail ? t("Followed channels") : undefined} onClick={() => void attempt(api.openWindow("follow"))}>
+              <Icon name="bell" size={18} />
+              <span className="side-item__label">{t("Followed channels")}</span>
+            </button>
             <button type="button" className="side-item" title={t("Download a model from Hugging Face")} aria-label={rail ? t("AI models") : undefined} data-tip={rail ? t("AI models") : undefined} onClick={() => void attempt(api.openWindow("model"))}>
-              <Icon name="model" size={16} />
+              <Icon name="model" size={18} />
               <span className="side-item__label">{t("AI models")}</span>
             </button>
           </>
@@ -266,8 +293,11 @@ export function Sidebar() {
           onContext={(e) => openMenuAt({ x: e.clientX, y: e.clientY }, [{ label: t("Empty trash"), icon: "delete", danger: true, disabled: !c.trash, onSelect: () => void attempt(api.emptyTrash(), t("Could not empty the trash")) }])}
         />
       </nav>
-      <SpeedCard />
-      <SideFooter />
+      <Grow>
+        {cards && <SpeedCard rail={rail} />}
+        {cards && !rail && <BrowserCard />}
+      </Grow>
+      <SideFooter rail={rail} browser={cards} />
     </aside>
   );
 }
@@ -287,97 +317,24 @@ function Section({ title, onAdd, addLabel }: { title: string; onAdd?: () => void
   );
 }
 
-/** Total speed with a 60-sample sparkline (1 sample/s, component-level ring buffer). */
-function SpeedCard() {
-  const rail = useUi((s) => s.sidebarCollapsed);
-  const ring = useRef(new Ring(60));
-  const [samples, setSamples] = useState<number[]>([]);
-  const limiter = useApp((s) => s.settings?.downloads.speedLimiterEnabled ?? false);
-  const limit = useApp((s) => s.settings?.downloads.speedLimit ?? 0);
-  const [peak, setPeak] = useState(0);
-
-  useEffect(() => {
-    const sample = () => {
-      const total = Object.values(useApp.getState().progress).reduce((sum, p) => sum + (p.speed || 0), 0);
-      ring.current.push(total);
-      setSamples(ring.current.values());
-      setPeak((p) => Math.max(p, total));
-    };
-    sample();
-    const timer = window.setInterval(sample, 1000);
-    return () => window.clearInterval(timer);
-  }, []);
-
-  const now = samples[samples.length - 1] ?? 0;
-  const [num, unit] = useMemo(() => {
-    const s = formatSpeed(now);
-    if (s === "—") return ["0", "B/s"];
-    const i = s.indexOf(" ");
-    return [s.slice(0, i), s.slice(i + 1)];
-  }, [now]);
-
-  return (
-    <section className="speedcard" aria-label={t("Total speed")} data-tip={rail ? t("Total speed") : undefined}>
-      <div className="speedcard__top">
-        <span className="t-overline">{t("Total speed")}</span>
-      </div>
-      <div className="speedcard__val tnum">
-        {num}
-        <small>{unit}</small>
-      </div>
-      <Sparkline samples={samples.length > 1 ? samples : [0, 0]} />
-      <div className="speedcard__row">
-        <button type="button" className="linklike" onClick={() => void actions.toggleLimiter()} data-tip={t("Toggle speed limiter")} data-kbd="Ctrl L">
-          <Icon name="speed-limiter" size={13} /> {tr("Limit {limit}", { limit: <b>{limiter ? `${formatBytes(limit)}/s` : t("Off")}</b> })}
-        </button>
-        <span>{tr("Peak {speed}", { speed: <b>{formatSpeed(peak)}</b> })}</span>
-      </div>
-    </section>
-  );
-}
-
-function SideFooter() {
-  const rail = useUi((s) => s.sidebarCollapsed);
-  const [status, setStatus] = useState<IntegrationStatus | null>(null);
+function SideFooter({ rail, browser }: { rail: boolean; browser: boolean }) {
   const theme = useApp((s) => s.settings?.appearance.theme ?? "system");
-  useEffect(() => {
-    const load = () => void api.integrationStatus().then(setStatus, () => setStatus(null));
-    load();
-    const timer = window.setInterval(load, 30_000);
-    return () => window.clearInterval(timer);
-  }, []);
-  const ok = !!status?.extensionConnected;
-  // Set up before but quiet now: the browser is closed (the extension says hello on browser
-  // start and every few minutes while it runs). Not a warning: it connects when the browser opens.
-  const closed = !ok && !!status?.lastSeen;
   const resolved = document.documentElement.dataset.theme;
   return (
-    <div className="side-foot">
-      <button
-        type="button"
-        className="side-foot__status"
-        onClick={() => useUi.getState().openSheet({ kind: "settings", section: "browser" })}
-        aria-label={rail ? t("Browser integration") : undefined}
-        data-tip={ok ? t("The browser extension is connected") : closed ? t("Prism connects when your browser is open") : t("Set up browser integration")}
-      >
-        <Icon name="browser" size={15} />
-        <span className="ellipsis">
-          {tr("Browser {status}", {
-            status: <span className={ok ? "text-success" : closed ? "text-tertiary" : "text-warning"}>{status ? (ok ? t("connected") : closed ? t("closed") : t("not connected")) : "…"}</span>,
-          })}
-        </span>
+    <div className="side-foot" data-browser={(rail && browser) || undefined}>
+      {rail && browser && <BrowserCard rail />}
+      <button type="button" className="side-foot__settings" aria-label={t("Settings")} data-tip={rail ? t("Settings") : undefined} data-kbd="Ctrl ," onClick={() => useUi.getState().openSheet({ kind: "settings" })}>
+        <Icon name="settings" size={18} />
+        <span className="ellipsis">{t("Settings")}</span>
       </button>
       <button
         type="button"
-        className="tb-btn"
+        className="tb-btn side-foot__theme"
         aria-label={t("Toggle theme")}
         data-tip={theme === "dark" ? t("Theme: dark") : theme === "light" ? t("Theme: light") : t("Theme: system")}
         onClick={() => void patchSettings({ appearance: { theme: resolved === "dark" ? "light" : "dark" } })}
       >
         <Icon name={resolved === "dark" ? "moon" : "sun"} size={16} />
-      </button>
-      <button type="button" className="tb-btn" aria-label={t("Settings")} data-tip={t("Settings")} data-kbd="Ctrl ," onClick={() => useUi.getState().openSheet({ kind: "settings" })}>
-        <Icon name="settings" size={16} />
       </button>
     </div>
   );

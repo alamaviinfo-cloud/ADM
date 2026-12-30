@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { Checkbox, TextField } from "../components/Controls";
+import { GlassDrop } from "../components/GlassDrop";
 import { FileTile } from "../components/Visuals";
 import { WindowFrame } from "../components/WindowFrame";
 import { Icon } from "../design/icons";
@@ -9,6 +10,7 @@ import { archiveNote, extractProblem, isExtractable } from "../lib/archive";
 import { formatBytes, formatDuration, formatSpeed } from "../lib/format";
 import { t } from "../lib/i18n";
 import { fullPath } from "../lib/paths";
+import { canWatch, useHasPlayer, watch } from "../lib/player";
 import { useApp } from "../lib/store";
 import { mediaPath } from "../lib/tools";
 import { attempt, toast } from "../lib/ui";
@@ -17,6 +19,7 @@ import { IS_MAC } from "../lib/platform";
 
 export default function CompleteWindow({ id }: { id: string }) {
   const item = useApp((s) => s.items[id]);
+  const player = useHasPlayer();
   const [dontShow, setDontShow] = useState(false);
 
   const close = async () => {
@@ -61,10 +64,8 @@ export default function CompleteWindow({ id }: { id: string }) {
   return (
     <WindowFrame kind="complete" title={t("Download complete")} onClose={() => void close()} className="complete">
       <div className="complete__top">
-        <div className={canDrag ? "burst is-draggable" : "burst"} {...dragProps}>
-          <span>
-            <Icon name="check" size={28} strokeWidth={2} />
-          </span>
+        <div className={canDrag ? "is-draggable" : undefined} {...dragProps}>
+          <GlassDrop item={item} />
         </div>
         <div className="complete__txt">
           <h2 className="ellipsis" title={item?.fileName}>
@@ -116,6 +117,11 @@ export default function CompleteWindow({ id }: { id: string }) {
         <button type="button" className="btn" disabled={!item} onClick={() => void run(api.revealItem(id), t("Could not open the folder"))}>
           <Icon name="folder-open" size={15} /> {IS_MAC ? t("Show in Finder") : t("Open folder")}
         </button>
+        {player && item && canWatch(item) && (
+          <button type="button" className="btn" onClick={() => void watch(id).then((shown) => void (shown && close()))}>
+            <Icon name="play" size={15} /> {t("Watch")}
+          </button>
+        )}
         <button type="button" className="btn btn--primary" autoFocus disabled={!item} onClick={() => void open()}>
           <Icon name="open-file" size={15} /> {t("Open")}
         </button>

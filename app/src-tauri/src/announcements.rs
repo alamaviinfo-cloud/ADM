@@ -16,6 +16,9 @@ const FRESH: Duration = Duration::from_secs(5 * 60);
 const RETRY: Duration = Duration::from_secs(2 * 60);
 
 pub fn init(app: &AppHandle) {
+    if prism_core::announcements::feed_url().is_none() {
+        return;
+    }
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
         tokio::time::sleep(FIRST).await;
@@ -70,7 +73,7 @@ pub fn announcements_feed(app: AppHandle) -> Option<Value> {
 }
 
 /// Asks for the feed now (turning announcements on, or trying one with
-/// `PRISM_ANNOUNCEMENTS_URL`).
+/// `ADM_ANNOUNCEMENTS_URL`).
 #[tauri::command]
 pub async fn announcements_check(app: AppHandle) -> Option<Value> {
     check(&app, Duration::ZERO).await

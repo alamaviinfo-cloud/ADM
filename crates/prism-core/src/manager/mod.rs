@@ -6,17 +6,21 @@
 //! back through an outcome channel; a few periodic tasks drive progress events
 //! (250 ms), resume checkpoints (2 s) and queue/schedule evaluation (1 s).
 
-mod capture;
+mod browser;
+pub(crate) mod capture;
 mod control;
 mod extract;
 mod grab;
-mod jobs;
+pub(crate) mod jobs;
+pub mod pages;
 mod peek;
+pub mod pictures;
 mod queues;
 mod received;
 mod remux;
 mod watch;
 
+pub use browser::NIGHT_QUEUE;
 pub(crate) use capture::wildcard;
 pub use capture::{
     BatchDecision, CaptureDecision, NewItem, ONE_AT_A_TIME_QUEUE, StartMode, VideoDecision,
@@ -27,7 +31,7 @@ pub use extract::{
     opens_when_finished,
 };
 pub use jobs::ItemDetails;
-pub(crate) use jobs::{engine_config, http_preference, proxy_for};
+pub(crate) use jobs::{engine_config, http_preference, prepare_probe_tools, proxy_for};
 pub use peek::{PeekProblem, ZipFile};
 
 use crate::categories;
@@ -37,7 +41,8 @@ use crate::model::*;
 use crate::paths;
 use crate::settings::Settings;
 use anyhow::{Context, Result, anyhow};
-use jobs::{Job, JobOutcome};
+pub(crate) use jobs::Job;
+use jobs::JobOutcome;
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet, VecDeque};
@@ -156,8 +161,20 @@ pub(crate) struct Inner {
     /// `extension-version` (version, then install type on a second line).
     pub ext_version: Mutex<Option<String>>,
     pub ext_install_type: Mutex<Option<String>>,
+    pub hub: Mutex<crate::hub::Memory>,
+    pub addons: crate::addons::Addons,
+    pub play: crate::play::Play,
     /// The Tools' jobs (convert, make smaller, ZIP).
     pub media: crate::media::MediaJobs,
+    /// Files being listened to ("Search inside videos").
+    pub speech: crate::transcripts::SpeechJobs,
+    /// "From your phone".
+    pub phone: crate::phone::Phone,
+    pub follows: Mutex<Vec<crate::follow::Follow>>,
+    /// Held while a followed channel is looked at.
+    pub follow_check: tokio::sync::Mutex<()>,
+    pub topics: Mutex<Vec<crate::hub::topics::Topic>>,
+    pub topic_check: tokio::sync::Mutex<()>,
 }
 
 /// Cheap, cloneable handle to the application core.
@@ -177,6 +194,7 @@ impl Core {
             .get_setting("settings")?
             .and_then(|s| serde_json::from_str(&s).ok())
             .unwrap_or_default();
+        settings.capture = settings.capture.with_added_types();
         // A limit left on when Prism closed doesn't slow down the next start (#478).
         if settings.downloads.limiter_off_on_start && settings.downloads.speed_limiter_enabled {
             settings.downloads.speed_limiter_enabled = false;
@@ -261,6 +279,7 @@ impl Core {
             starting: HashSet::new(),
             last_schedule_tick: chrono::Local::now().naive_local(),
         };
+        let addons = crate::addons::Addons::load(&db, &opts.data_dir);
         let core = Core(Arc::new(Inner {
             db,
             state: Mutex::new(state),
@@ -289,7 +308,16 @@ impl Core {
             probe_locks: Mutex::new(HashMap::new()),
             ext_version: Mutex::new(ext_version),
             ext_install_type: Mutex::new(ext_install_type),
+            hub: Mutex::default(),
+            play: Default::default(),
+            addons,
             media: Default::default(),
+            speech: Default::default(),
+            phone: Default::default(),
+            follows: Default::default(),
+            follow_check: Default::default(),
+            topics: Default::default(),
+            topic_check: Default::default(),
         }));
         core.apply_runtime_settings();
         core.spawn_background(outcome_rx);
@@ -311,6 +339,9 @@ impl Core {
             core.start_clipboard_monitor();
         }
         core.start_torrent_watch();
+        core.addons_stop_blocked();
+        core.start_addon_list();
+        core.player_tidy();
         // Torrents that were active need the session; start it lazily in the background.
         if core
             .0
@@ -1247,6 +1278,11 @@ impl Core {
                 core.queue_tick();
             }
         });
+        self.start_phone();
+        self.load_follows();
+        tokio::spawn(self.clone().follow_loop());
+        self.load_topics();
+        tokio::spawn(self.clone().topic_loop());
     }
 
     fn progress_tick(&self, sample_history: bool) {
@@ -1461,6 +1497,7 @@ impl Core {
                         self.emit(CoreEvent::Completed(item.clone()));
                         // Extract it, open it (Settings › Downloads, #339, #391).
                         self.after_completion(&item);
+                        self.listen_to_new(&item);
                     } else {
                         self.emit(CoreEvent::Failed(item));
                     }

@@ -112,7 +112,7 @@ pub fn host_alias() -> Option<PathBuf> {
     let alias = PathBuf::from(std::env::var_os("LOCALAPPDATA")?)
         .join("Microsoft")
         .join("WindowsApps")
-        .join("prism-native-host.exe");
+        .join("adm-native-host.exe");
     // An alias is a reparse point that can't be followed like a file, so `exists()` is false.
     std::fs::symlink_metadata(&alias).is_ok().then_some(alias)
 }

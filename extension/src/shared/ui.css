@@ -1,46 +1,48 @@
-/* Prism extension UI (popup + options). Liquid glass, follows the system theme. */
+/* ADM extension UI (popup + options). Light glass and soft surfaces, follows the system theme. */
 :root {
   color-scheme: light dark;
-  --font: ui-sans-serif, system-ui, -apple-system, "Segoe UI Variable Text", "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
-  --bg: #eef1f8;
-  --bg-grad-a: rgba(126, 146, 255, .30);
-  --bg-grad-b: rgba(255, 128, 191, .20);
-  --bg-grad-c: rgba(84, 222, 190, .18);
-  --glass: rgba(255, 255, 255, .62);
-  --glass-strong: rgba(255, 255, 255, .80);
+  --font: "Plus Jakarta Sans", ui-sans-serif, system-ui, -apple-system, "Segoe UI Variable Text", "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --bg: #edf5fc;
+  --bg-grad-a: rgba(127, 216, 195, .30);
+  --bg-grad-b: rgba(255, 180, 140, .24);
+  --bg-grad-c: rgba(63, 136, 236, .16);
+  --glass: rgba(255, 255, 255, .60);
+  --glass-strong: #f4f9fe;
   --glass-border: rgba(255, 255, 255, .85);
-  --glass-edge: rgba(20, 30, 60, .08);
-  --shadow: 0 10px 30px rgba(30, 40, 90, .12), 0 1px 0 rgba(255, 255, 255, .9) inset;
-  --text: #141824;
-  --text-2: #586079;
-  --text-3: #8a91a8;
-  --accent: #5b6cff;
-  --accent-2: #8b5bff;
+  --glass-edge: rgba(18, 48, 74, .08);
+  --shadow: 0 8px 24px rgba(60, 100, 150, .13), 0 1px 0 rgba(255, 255, 255, .95) inset;
+  --text: #12304a;
+  --text-2: #465a6d;
+  --text-3: #66798c;
+  --accent: #1f70dc;
+  --accent-2: #1f70dc;
   --accent-text: #fff;
-  --ok: #18a46b;
-  --bad: #e5484d;
+  --soft: 3px 4px 10px rgba(90, 130, 175, .20), -3px -3px 8px rgba(255, 255, 255, .85);
+  --ok: #12805c;
+  --bad: #c62f43;
   --warn: #c77800;
-  --hover: rgba(20, 30, 70, .06);
+  --hover: rgba(31, 112, 220, .08);
   --field: rgba(255, 255, 255, .75);
-  --field-border: rgba(20, 30, 60, .14);
+  --field-border: rgba(18, 48, 74, .16);
   --radius: 14px;
 }
 @media (prefers-color-scheme: dark) {
   :root {
-    --bg: #0d0f16;
-    --bg-grad-a: rgba(94, 110, 255, .28);
-    --bg-grad-b: rgba(190, 80, 255, .16);
-    --bg-grad-c: rgba(40, 200, 170, .12);
-    --glass: rgba(30, 34, 48, .58);
-    --glass-strong: rgba(36, 40, 56, .78);
+    --bg: #0f1a26;
+    --bg-grad-a: rgba(127, 216, 195, .14);
+    --bg-grad-b: rgba(255, 180, 140, .10);
+    --bg-grad-c: rgba(63, 136, 236, .20);
+    --glass: rgba(34, 52, 72, .58);
+    --glass-strong: rgba(44, 65, 88, .80);
     --glass-border: rgba(255, 255, 255, .10);
     --glass-edge: rgba(0, 0, 0, .35);
     --shadow: 0 12px 34px rgba(0, 0, 0, .45), 0 1px 0 rgba(255, 255, 255, .08) inset;
-    --text: #eef1fa;
-    --text-2: #a9b0c6;
-    --text-3: #727a93;
-    --accent: #7b8bff;
-    --accent-2: #a77bff;
+    --soft: 3px 4px 10px rgba(0, 0, 0, .35), -2px -2px 6px rgba(255, 255, 255, .04);
+    --text: #ecf4fc;
+    --text-2: #b0c1d2;
+    --text-3: #8ca0b4;
+    --accent: #4c94f2;
+    --accent-2: #4c94f2;
     --ok: #3ddc97;
     --bad: #ff6b72;
     --warn: #ffb547;
@@ -73,17 +75,19 @@ button { font: inherit; color: inherit; }
 .mark { display: block; filter: drop-shadow(0 2px 6px rgba(110, 120, 255, .35)); }
 .btn {
   display: inline-flex; align-items: center; justify-content: center; gap: 6px;
-  height: 32px; padding: 0 12px; border-radius: 10px;
+  height: 32px; padding: 0 13px; border-radius: 16px;
   border: 1px solid var(--field-border); background: var(--glass-strong);
   cursor: pointer; font-weight: 600; white-space: nowrap;
   transition: background .15s, border-color .15s, transform .08s;
 }
 .btn:hover { border-color: color-mix(in srgb, var(--accent) 45%, transparent); }
 .btn:active { transform: translateY(1px); }
+.btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .btn:disabled { opacity: .55; cursor: default; }
 .btn.primary {
   color: var(--accent-text); border-color: transparent;
-  background: linear-gradient(135deg, var(--accent), var(--accent-2));
+  /* The same blue on dark: a lighter one leaves white text too faint. */
+  background: #1f70dc;
   box-shadow: 0 6px 16px color-mix(in srgb, var(--accent) 35%, transparent), 0 1px 0 rgba(255, 255, 255, .25) inset;
 }
 .btn.ghost { background: transparent; border-color: transparent; color: var(--text-2); }
@@ -111,7 +115,7 @@ button { font: inherit; color: inherit; }
   content: ""; position: absolute; top: 3px; inset-inline-start: 3px; width: 16px; height: 16px; border-radius: 50%;
   background: #fff; box-shadow: 0 1px 3px rgba(0, 0, 0, .3); transition: transform .18s cubic-bezier(.3, .9, .3, 1.2);
 }
-.switch input:checked + span { background: linear-gradient(135deg, var(--accent), var(--accent-2)); }
+.switch input:checked + span { background: var(--accent); }
 .switch input:checked + span::after { transform: translateX(16px); }
 [dir="rtl"] .switch input:checked + span::after { transform: translateX(-16px); }
 .switch input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: 2px; }
@@ -119,3 +123,12 @@ button { font: inherit; color: inherit; }
 .small { font-size: 11.5px; }
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
+/* The drop: the same rules as DROP_CSS (drop.ts), which the in-page shadow roots use. */
+.drop { position: relative; display: block; width: var(--drop, 48px); height: var(--drop, 48px); flex: none; }
+.drop svg:first-child { display: block; width: 100%; height: 100%; }
+.drop .liq { transition: transform .7s cubic-bezier(.3,.8,.3,1); }
+.drop .in { position: absolute; inset: 0; display: grid; place-items: center; color: #12304a; font-weight: 700; line-height: 1; }
+.drop .in svg { display: block; }
+.drop .num { padding: 3px 5px; border-radius: 9px; background: #f7fbff; font-size: calc(var(--drop, 48px) * .235); font-variant-numeric: tabular-nums; }
+.drop .badge { display: grid; place-items: center; width: 52%; height: 52%; border-radius: 50%; background: #f7fbff; color: #1b6fd6; }
+@media (prefers-reduced-motion: reduce) { .drop .liq { transition: none; } }

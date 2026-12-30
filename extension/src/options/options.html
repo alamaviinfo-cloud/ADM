@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title data-i18n="extensionOptions">Prism — Extension options</title>
+    <title data-i18n="extensionOptions">ADM — Extension options</title>
     <link rel="stylesheet" href="ui.css" />
     <link rel="stylesheet" href="options.css" />
   </head>
@@ -12,24 +12,24 @@
       <header class="hero">
         <span id="mark"></span>
         <div>
-          <h1 data-i18n="browserIntegration">Prism browser integration</h1>
-          <p class="muted" id="source-line" data-i18n="settingsFollowApp">Settings follow the Prism app.</p>
+          <h1 data-i18n="browserIntegration">ADM browser integration</h1>
+          <p class="muted" id="source-line" data-i18n="settingsFollowApp">Settings follow the ADM app.</p>
         </div>
         <span class="spacer"></span>
-        <button class="btn" id="sync" type="button" data-i18n="syncFromPrism">Sync from Prism</button>
+        <button class="btn" id="sync" type="button" data-i18n="syncFromPrism">Sync from ADM</button>
       </header>
 
       <form id="form" class="glass card" autocomplete="off">
         <section class="field toggle">
-          <div><label for="captureEnabled" data-i18n="captureDownloads">Capture downloads</label><p class="muted small" data-i18n="captureHint">Hand matching browser downloads to Prism.</p></div>
+          <div><label for="captureEnabled" data-i18n="captureDownloads">Capture downloads</label><p class="muted small" data-i18n="captureHint">Hand matching browser downloads to ADM.</p></div>
           <label class="switch"><input type="checkbox" id="captureEnabled" /><span></span></label>
         </section>
         <section class="field toggle">
-          <div><label for="showVideoButton" data-i18n="showVideoButton">Show “Download” button on videos</label><p class="muted small" data-i18n="showVideoButtonHint">A floating button appears when you hover a video.</p></div>
+          <div><label for="showVideoButton" data-i18n="showVideoButton">Show the drop on videos</label><p class="muted small" data-i18n="showVideoButtonHint">It appears when you point at a video.</p></div>
           <label class="switch"><input type="checkbox" id="showVideoButton" /><span></span></label>
         </section>
         <section class="field toggle">
-          <div><label for="compactVideoButton" data-i18n="smallButton">Small button</label><p class="muted small" data-i18n="smallButtonHint">Just a round Prism icon, to cover less of the video.</p></div>
+          <div><label for="compactVideoButton" data-i18n="smallButton">Small drop</label><p class="muted small" data-i18n="smallButtonHint">Covers less of the video.</p></div>
           <label class="switch"><input type="checkbox" id="compactVideoButton" /><span></span></label>
         </section>
         <section class="field">
@@ -44,7 +44,7 @@
           </select>
         </section>
         <section class="field toggle">
-          <div><label for="holdToCapture" data-i18n="holdToCapture">Capture only with the key</label><p class="muted small" data-i18n="holdToCaptureHint">The browser downloads as usual; hold the key while clicking a link to send it to Prism. Needs a key other than None chosen above.</p></div>
+          <div><label for="holdToCapture" data-i18n="holdToCapture">Capture only with the key</label><p class="muted small" data-i18n="holdToCaptureHint">The browser downloads as usual; hold the key while clicking a link to send it to ADM. Needs a key other than None chosen above.</p></div>
           <label class="switch"><input type="checkbox" id="holdToCapture" /><span></span></label>
         </section>
         <section class="field">
@@ -68,7 +68,7 @@
           <textarea id="excludedSites" rows="4" spellcheck="false"></textarea>
         </section>
         <section class="field">
-          <label for="videoSites" data-i18n="videoSites">Sites resolved by Prism (quality picker)</label>
+          <label for="videoSites" data-i18n="videoSites">Sites resolved by ADM (quality picker)</label>
           <p class="muted small" data-i18n="videoSitesHint">On these sites the video button asks the app for available formats.</p>
           <textarea id="videoSites" rows="3" spellcheck="false"></textarea>
         </section>
@@ -80,9 +80,20 @@
         </footer>
       </form>
 
+      <section class="glass card">
+        <section class="field toggle">
+          <div><label for="fileHelper" data-i18n="fileHelper">Point out the right file</label><p class="muted small" data-i18n="fileHelperHint">On pages with a file for each kind of computer, show the one for yours. On an open PDF, offer to download it.</p></div>
+          <label class="switch"><input type="checkbox" id="fileHelper" /><span></span></label>
+        </section>
+        <section class="field toggle">
+          <div><label for="pdfDirect" data-i18n="pdfDirect">Send PDF links straight to ADM</label><p class="muted small" data-i18n="pdfDirectHint">Clicking one downloads it instead of opening it.</p></div>
+          <label class="switch"><input type="checkbox" id="pdfDirect" /><span></span></label>
+        </section>
+      </section>
+
       <section id="button-card" class="glass card">
         <section class="field toggle">
-          <div><label for="movableButton" data-i18n="movableButton">Let me move the video button</label><p class="muted small" data-i18n="movableButtonHint">Drag the button to where it doesn't cover the player's own controls. Prism remembers the place for each site.</p></div>
+          <div><label for="movableButton" data-i18n="movableButton">Let me move the drop</label><p class="muted small" data-i18n="movableButtonHint">Drag the button to where it doesn't cover the player's own controls. ADM remembers the place for each site.</p></div>
           <label class="switch"><input type="checkbox" id="movableButton" /><span></span></label>
         </section>
         <section class="field" id="saved-sites" hidden>

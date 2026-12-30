@@ -4,19 +4,18 @@ import { create } from "zustand";
 import { Icon } from "../design/icons";
 import { api, inTauri, onAppEvent, type UpdateInfo } from "../lib/api";
 import { t, tk } from "../lib/i18n";
-import { openUrl, REPO_URL } from "../lib/links";
+import { openUrl } from "../lib/links";
 import { useApp } from "../lib/store";
 import { toast } from "../lib/ui";
 import { scheduleUpdateChecks, windowEnv } from "../lib/update-schedule";
-
-const SITE = "https://prismdl.site/#download";
-const RELEASES = `${REPO_URL}/releases`;
 
 /** Sent by the app (`updates.rs`) on a Mac that runs Prism from a read-only place. */
 tk("macOS runs Prism from a read-only copy, although it is in the Applications folder. Quit Prism, run this in Terminal, then open Prism and update again: xattr -dr com.apple.quarantine /Applications/Prism.app");
 tk("Prism runs from a place where it can't be replaced. Move it to the Applications folder, open it from there and update again.");
 
 interface UpdateState {
+  /** The page of the releases; null: this ADM has no updates. */
+  source: string | null;
   info: UpdateInfo | null;
   /** Version the user postponed this session. */
   later: string | null;
@@ -24,7 +23,11 @@ interface UpdateState {
   progress: number;
 }
 
-const useUpdate = create<UpdateState>(() => ({ info: null, later: null, phase: "idle", progress: 0 }));
+const useUpdate = create<UpdateState>(() => ({ source: null, info: null, later: null, phase: "idle", progress: 0 }));
+
+void api.updateSource().then((source) => useUpdate.setState({ source })).catch(() => {});
+/** Where this ADM's releases are, or null when it has no updates to look for. */
+export const useUpdateSource = () => useUpdate((s) => s.source);
 
 // "Later" lasts until Prism quits, also when the main window is created again after a while in
 // the tray (it is closed there to free memory), so it is kept with this run's id.
@@ -87,12 +90,12 @@ async function install() {
 
 /** "Prism x.y.z is ready — Restart & update" bar above the download list. */
 export function UpdateBanner() {
-  const enabled = useApp((s) => s.settings?.general.checkUpdates ?? true);
-  const { info, later, phase, progress } = useUpdate();
+  const { source, info, later, phase, progress } = useUpdate();
+  const enabled = useApp((s) => s.settings?.general.checkUpdates ?? true) && !!source;
 
   useEffect(() => {
     if (!enabled) return;
-    // 5 s after start, every hour, and on coming back to the window after 30 min.
+    // 5 s after start, once a day, and on coming back to the window after half a day.
     return scheduleUpdateChecks(() => void checkForUpdates(), () => lastCheckAt, windowEnv);
   }, [enabled]);
 
@@ -123,7 +126,7 @@ export function UpdateBanner() {
                 ) : (
                   <>
                     <b>{t("Prism {version} is ready.", { version: info.version })}</b> {t("You have {version}.", { version: info.current })}{" "}
-                    <button type="button" className="link-btn" onClick={() => void openUrl(`${RELEASES}/tag/v${info.version}`)}>
+                    <button type="button" className="link-btn" onClick={() => void openUrl(`${source}/tag/v${info.version}`)}>
                       {t("What’s new")}
                     </button>
                   </>
@@ -135,7 +138,7 @@ export function UpdateBanner() {
                     {t("Restart & update")}
                   </button>
                 ) : (
-                  <button type="button" className="btn btn--primary btn--sm" onClick={() => void openUrl(SITE)}>
+                  <button type="button" className="btn btn--primary btn--sm" onClick={() => void openUrl(source!)}>
                     {t("Get the update")}
                   </button>
                 ))}

@@ -379,10 +379,11 @@ async fn two_uploads_of_the_same_file_are_one_file() {
     .unwrap();
     assert_eq!(sha256_file(&done.path), expected_sha256(23, size));
 
-    // Without that hash, a different ETag still means the file changed.
+    // Without that hash, a different ETag still means the file changed, unless the server says
+    // when it last did (below).
     let dir = tempfile::tempdir().unwrap();
     let url = srv.url(&format!(
-        "/file/other.exe?size={size}&seed=23&copies=2&throttle=8M"
+        "/file/other.exe?size={size}&seed=23&copies=2&throttle=8M&lm=0"
     ));
     assert_eq!(
         wait(
@@ -393,6 +394,24 @@ async fn two_uploads_of_the_same_file_are_one_file() {
         .unwrap_err(),
         EngineError::ValidatorMismatch
     );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn parts_with_etags_of_their_own_are_one_file() {
+    // arXiv's PDFs: each part has another ETag, all of them the same size and Last-Modified.
+    let srv = default_server().await;
+    let size = 8 * MIB;
+    let dir = tempfile::tempdir().unwrap();
+    let url = srv.url(&format!(
+        "/file/paper.pdf?size={size}&seed=29&copies=3&throttle=8M"
+    ));
+    let done = wait(
+        &engine().start(request(&url, dir.path(), 4), None, vec![]),
+        60,
+    )
+    .await
+    .unwrap();
+    assert_eq!(sha256_file(&done.path), expected_sha256(29, size));
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -482,6 +501,10 @@ async fn server_connection_limit_is_detected() {
         assert_eq!(learned.len(), 1);
         assert!(learned[0].connections <= 5, "{learned:?}");
         assert!(srv.stats().max_concurrent <= 4);
+        // 12 of the 16 connections are one too many; a refused one must not be replaced before
+        // the refusal was looked at.
+        let refused = srv.stats().refused;
+        assert!(refused <= 40, "{mode:?}: {refused} refused connections");
     }
 }
 
@@ -1571,7 +1594,7 @@ async fn a_server_that_hangs_up_on_a_browser_name_is_asked_as_prism() {
                         count.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
                         return;
                     }
-                    assert!(head.contains("user-agent: prism/"), "{head}");
+                    assert!(head.contains("user-agent: adm/"), "{head}");
                     let range = head
                         .lines()
                         .find_map(|l| l.strip_prefix("range: bytes="))
@@ -1824,4 +1847,139 @@ async fn a_made_up_status_sends_the_download_back_to_its_own_link() {
     assert_eq!(std::fs::read(&done.path).unwrap(), *body);
     assert!(refused.load(Ordering::Relaxed) >= 1);
     assert!(tickets.load(Ordering::Relaxed) >= 2);
+}
+
+/// Somebody watches a film while it comes, and jumps about in it: the file stays right.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn seeking_while_it_downloads_keeps_the_file_right() {
+    let srv = default_server().await;
+    let dir = tempfile::tempdir().unwrap();
+    let size = 40 * MIB + 321;
+    let h = engine().start(
+        request(
+            &srv.url(&format!("/file/film.mkv?size={size}&seed=77&throttle=1M")),
+            dir.path(),
+            8,
+        ),
+        None,
+        vec![],
+    );
+    let whole = expected_bytes(77, 0..size);
+    let mut dice = 99u64;
+    for i in 0..100 {
+        if h.is_finished() {
+            break;
+        }
+        dice = dice.wrapping_mul(6364136223846793005).wrapping_add(1);
+        let at = (dice >> 20) % size;
+        h.watch(Some(at), i % 3 == 0);
+        tokio::time::sleep(Duration::from_millis(25)).await;
+        // What is said to be written can be read.
+        let there = h.written_from(at).min(100_000);
+        if let (Some(part), 1..) = (h.part_path(), there) {
+            use std::io::{Read, Seek};
+            let mut got = vec![0; there as usize];
+            if let Ok(mut f) = std::fs::File::open(part) {
+                f.seek(std::io::SeekFrom::Start(at)).unwrap();
+                f.read_exact(&mut got).unwrap();
+                assert!(got == whole[at as usize..(at + there) as usize], "at {at}");
+            }
+        }
+    }
+    h.watch(None, false);
+    let done = wait(&h, 60).await.unwrap();
+    assert_eq!(sha256_file(&done.path), expected_sha256(77, size));
+    let all = 0..size;
+    assert_eq!(h.written_ranges(), [all]);
+}
+
+/// A place far ahead is there long before the download would get to it, and a reader that is
+/// faster than one connection is still fed.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn the_watched_place_comes_first() {
+    let srv = default_server().await;
+    let dir = tempfile::tempdir().unwrap();
+    // 40 s with all eight; each part of 20 MiB is worked on from its start.
+    let size = 160 * MIB;
+    let h = engine().start(
+        request(
+            &srv.url(&format!("/file/film.mkv?size={size}&seed=78&throttle=512K")),
+            dir.path(),
+            8,
+        ),
+        None,
+        vec![],
+    );
+    tokio::time::sleep(Duration::from_millis(1500)).await;
+    let at = 95 * MIB + 12_345;
+    assert_eq!(h.written_from(at), 0);
+    let begun = Instant::now();
+    h.watch(Some(at), false);
+    while h.written_from(at) < 64 * 1024 {
+        assert!(
+            begun.elapsed() < Duration::from_secs(3),
+            "the first bytes take too long"
+        );
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    // Reads 1.5 MiB/s, three times what one connection gives.
+    let (mut read, mut waited, since) = (at, 0, Instant::now());
+    let mut asked = Instant::now();
+    while since.elapsed() < Duration::from_secs(10) {
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        let there = h.written_from(read);
+        let want = 1536 * 1024 / 10;
+        let short = there < want;
+        read += there.min(want);
+        waited += u32::from(short);
+        if asked.elapsed() > Duration::from_secs(1)
+            || short && asked.elapsed() > Duration::from_millis(500)
+        {
+            asked = Instant::now();
+            h.watch(Some(read), short);
+        }
+    }
+    let speed = (read - at) as f64 / 10.0 / MIB as f64;
+    println!("read {speed:.2} MiB/s, waited {waited} of 100 times");
+    assert!(speed > 1.0, "only {speed:.2} MiB/s near the place");
+    h.cancel(true);
+    let _ = h.wait().await;
+}
+
+/// A site that gives one connection, and for a moment still counts the one that was just closed:
+/// jumping in the film must not end the download.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn jumping_survives_a_server_that_counts_connections() {
+    for (allowed, connections) in [(1, 1), (3, 8)] {
+        let srv = server(ServerConfig {
+            max_connections: Some(allowed),
+            releases_after: Duration::from_millis(700),
+            limit_mode: LimitMode::Status403,
+            ..Default::default()
+        })
+        .await;
+        let dir = tempfile::tempdir().unwrap();
+        let size = 24 * MIB;
+        let url = srv.url(&format!("/file/f.mkv?size={size}&seed=15&throttle=4M"));
+        let h = engine().start(request(&url, dir.path(), connections), None, vec![]);
+        while h.snapshot().downloaded < 2 * MIB {
+            assert!(!h.is_finished(), "{:?}", wait(&h, 1).await);
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        let at = 20 * MIB + 5;
+        h.watch(Some(at), false);
+        let begun = Instant::now();
+        while h.written_from(at) < 1000 {
+            assert!(!h.is_finished(), "{:?}", wait(&h, 1).await);
+            assert!(
+                begun.elapsed() < Duration::from_secs(8),
+                "it never gets there"
+            );
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        println!("{allowed}: there after {:?}", begun.elapsed());
+        h.watch(None, false);
+        let done = wait(&h, 60).await.unwrap();
+        assert_eq!(sha256_file(&done.path), expected_sha256(15, size));
+    }
 }

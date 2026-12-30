@@ -12,6 +12,6 @@ pub fn fixture(name: &str) -> String {
 pub fn video(name: &str) -> VideoInfo {
     match parse_probe_json(&fixture(name)).expect("parse") {
         Probe::Video(v) => *v,
-        Probe::Playlist(_) => panic!("expected a video"),
+        _ => panic!("expected a video"),
     }
 }

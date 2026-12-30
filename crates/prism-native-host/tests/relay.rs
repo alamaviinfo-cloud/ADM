@@ -1,5 +1,5 @@
-//! End-to-end tests of the built `prism-native-host` binary against a mock app
-//! (a tiny std-only HTTP server) using `PRISM_DATA_DIR` for ipc.json.
+//! End-to-end tests of the built `adm-native-host` binary against a mock app
+//! (a tiny std-only HTTP server) using `ADM_DATA_DIR` for ipc.json.
 
 use serde_json::{Value, json};
 use std::io::{BufRead, BufReader, Read, Write};
@@ -57,7 +57,7 @@ fn handle_conn(mut s: TcpStream, received: Received, honest: bool) {
     }
     let (status, reply) = if path == "/v1/health" {
         // Like the app: open to anyone, the version only with the token, a proof when asked.
-        let mut r = json!({"ok": true, "app": "prism"});
+        let mut r = json!({"ok": true, "app": "adm"});
         if authed {
             r["version"] = json!("9.9.9");
         }
@@ -131,12 +131,12 @@ fn ipc_json_challenge(port: u16) -> String {
 }
 
 fn spawn_host(data_dir: &Path, app_path: &Path) -> Child {
-    Command::new(env!("CARGO_BIN_EXE_prism-native-host"))
-        .arg("chrome-extension://mmcdeiglkbfbicdjboocmhehodogilfl/")
+    Command::new(env!("CARGO_BIN_EXE_adm-native-host"))
+        .arg("chrome-extension://fdmhgkhlbjbbhkcmnjhgbmpcjdpigblm/")
         .arg("--parent-window=0")
-        .env("PRISM_DATA_DIR", data_dir)
-        .env("PRISM_APP_PATH", app_path)
-        .env("PRISM_HOST_DEBUG", "1")
+        .env("ADM_DATA_DIR", data_dir)
+        .env("ADM_APP_PATH", app_path)
+        .env("ADM_HOST_DEBUG", "1")
         .env_remove("HTTP_PROXY")
         .env_remove("http_proxy")
         .stdin(Stdio::piped())
@@ -319,10 +319,10 @@ fn answers_for(args: &[&str], extra_ids: Option<&str>) -> bool {
     let mock = start_mock();
     let dir = tempfile::tempdir().unwrap();
     std::fs::write(dir.path().join("ipc.json"), ipc_json(mock.port)).unwrap();
-    let mut cmd = Command::new(env!("CARGO_BIN_EXE_prism-native-host"));
+    let mut cmd = Command::new(env!("CARGO_BIN_EXE_adm-native-host"));
     cmd.args(args)
-        .env("PRISM_DATA_DIR", dir.path())
-        .env("PRISM_APP_PATH", missing_app(dir.path()))
+        .env("ADM_DATA_DIR", dir.path())
+        .env("ADM_APP_PATH", missing_app(dir.path()))
         .env_remove(prism_native_host::EXTRA_CALLERS_ENV)
         .env_remove("HTTP_PROXY")
         .env_remove("http_proxy")
@@ -359,15 +359,15 @@ fn answers_for(args: &[&str], extra_ids: Option<&str>) -> bool {
 #[test]
 fn only_prisms_extension_is_served() {
     // GHSA-v59w-jfj8-7pf6: an extension with the old Firefox ID (someone else's on Firefox
-    // Add-ons) was let in by older manifests; the host turns away any caller but Prism's.
-    let ff_manifest = "/home/u/.mozilla/native-messaging-hosts/dev.prism.host.json";
+    // Add-ons) was let in by older manifests; the host turns away any caller but ADM's.
+    let ff_manifest = "/home/u/.mozilla/native-messaging-hosts/org.adm.host.json";
     assert!(answers_for(
         &[ff_manifest, prism_native_host::FIREFOX_EXTENSION_ID],
         None
     ));
     assert!(answers_for(
         &[
-            "chrome-extension://mmcdeiglkbfbicdjboocmhehodogilfl/",
+            "chrome-extension://fdmhgkhlbjbbhkcmnjhgbmpcjdpigblm/",
             "--parent-window=0"
         ],
         None
@@ -377,7 +377,7 @@ fn only_prisms_extension_is_served() {
         &["chrome-extension://abcdefghijklmnopabcdefghijklmnop/"],
         None
     ));
-    // An extension built with an ID of its own, named in PRISM_EXTENSION_IDS.
+    // An extension built with an ID of its own, named in ADM_EXTENSION_IDS.
     assert!(answers_for(
         &[ff_manifest, "me@example.org"],
         Some("me@example.org")

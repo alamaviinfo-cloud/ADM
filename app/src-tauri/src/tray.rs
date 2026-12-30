@@ -120,13 +120,14 @@ mod taskbar {
 
 pub struct TrayState {
     pub limiter: CheckMenuItem<Wry>,
+    floating: CheckMenuItem<Wry>,
     /// Menu items with the English text they show (relabelled when the UI language changes).
     items: Vec<(MenuItem<Wry>, &'static str)>,
 }
 
 pub fn create(app: &AppHandle) -> tauri::Result<TrayIcon> {
     let item = |id: &str, text: &str| MenuItem::with_id(app, id, tr(text, &[]), true, None::<&str>);
-    let show = item("show", "Open Prism")?;
+    let show = item("show", "Open ADM")?;
     let add = item("add", "Add URL…")?;
     let pause = item("pause_all", "Pause all")?;
     let resume = item("resume_all", "Resume all")?;
@@ -144,9 +145,16 @@ pub fn create(app: &AppHandle) -> tauri::Result<TrayIcon> {
         None::<&str>,
     )?;
     let mini = item("mini", "Mini window")?;
-    let drop = item("dropzone", "Drop zone")?;
+    let drop = CheckMenuItem::with_id(
+        app,
+        "floating",
+        tr("Floating drop", &[]),
+        true,
+        app.state::<Core>().settings().general.floating_drop,
+        None::<&str>,
+    )?;
     let hide = item("hide_tray", HIDE_LABEL)?;
-    let quit = item("quit", "Quit Prism")?;
+    let quit = item("quit", "Quit ADM")?;
     let sep = || PredefinedMenuItem::separator(app);
     let menu = Menu::with_items(
         app,
@@ -167,15 +175,15 @@ pub fn create(app: &AppHandle) -> tauri::Result<TrayIcon> {
     )?;
     app.manage(TrayState {
         limiter: limiter.clone(),
+        floating: drop.clone(),
         items: vec![
-            (show.clone(), "Open Prism"),
+            (show.clone(), "Open ADM"),
             (add.clone(), "Add URL…"),
             (pause.clone(), "Pause all"),
             (resume.clone(), "Resume all"),
             (mini.clone(), "Mini window"),
-            (drop.clone(), "Drop zone"),
             (hide.clone(), HIDE_LABEL),
-            (quit.clone(), "Quit Prism"),
+            (quit.clone(), "Quit ADM"),
         ],
     });
 
@@ -192,7 +200,7 @@ pub fn create(app: &AppHandle) -> tauri::Result<TrayIcon> {
     let tray = TrayIconBuilder::with_id(TRAY_ID)
         .icon(Image::from_bytes(icon_bytes(false))?)
         .icon_as_template(cfg!(target_os = "macos"))
-        .tooltip("Prism")
+        .tooltip("ADM")
         .menu(&menu)
         .show_menu_on_left_click(false)
         .on_menu_event(|app, event| {
@@ -211,8 +219,9 @@ pub fn create(app: &AppHandle) -> tauri::Result<TrayIcon> {
                 "mini" => {
                     let _ = crate::windows::toggle_mini(&app);
                 }
-                "dropzone" => {
-                    let _ = crate::windows::toggle_dropzone(&app);
+                "floating" => {
+                    crate::floating::toggle(&app);
+                    refresh(&app);
                 }
                 "hide_tray" => {
                     let _ = app.state::<Core>().update_settings(&serde_json::json!({
@@ -255,15 +264,14 @@ pub fn sync_visibility(app: &AppHandle, hidden: bool) {
     }
 }
 
-/// Sync the limiter check mark with settings.
+/// Sync the check marks with settings.
 pub fn refresh(app: &AppHandle) {
-    let on = app
-        .state::<Core>()
-        .settings()
-        .downloads
-        .speed_limiter_enabled;
+    let settings = app.state::<Core>().settings();
     if let Some(state) = app.try_state::<TrayState>() {
-        let _ = state.limiter.set_checked(on);
+        let _ = state
+            .limiter
+            .set_checked(settings.downloads.speed_limiter_enabled);
+        let _ = state.floating.set_checked(settings.general.floating_drop);
     }
 }
 
@@ -274,6 +282,7 @@ pub fn relabel(app: &AppHandle) {
             let _ = item.set_text(tr(text, &[]));
         }
         let _ = state.limiter.set_text(tr("Speed limiter", &[]));
+        let _ = state.floating.set_text(tr("Floating drop", &[]));
     }
 }
 
@@ -283,10 +292,10 @@ pub fn update(app: &AppHandle, active: usize, speed: u64, icon_changed: bool) {
         return;
     };
     let tooltip = if active == 0 {
-        tr("Prism — idle", &[])
+        tr("ADM — idle", &[])
     } else {
         tr(
-            "Prism — {count} downloading · {speed}",
+            "ADM — {count} downloading · {speed}",
             &[
                 ("count", &active.to_string()),
                 ("speed", &human_speed(speed)),

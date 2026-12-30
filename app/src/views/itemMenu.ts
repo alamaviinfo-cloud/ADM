@@ -4,11 +4,13 @@ import { actions } from "../lib/actions";
 import { api } from "../lib/api";
 import { archiveNote, isExtractable } from "../lib/archive";
 import { t } from "../lib/i18n";
-import { GIF_MAX_SECONDS, PRESETS, presetLabel, quickTargets, TARGET_NAMES } from "../lib/media";
+import { GIF_MAX_SECONDS, PRESETS, presetLabel, quickTargets, TARGET_NAMES, kindByName } from "../lib/media";
 import { canPause, canResume, displayName } from "../lib/present";
 import { useApp } from "../lib/store";
+import { openFind } from "../lib/spoken";
 import { mediaPath, openSend, openTools, quickConvert } from "../lib/tools";
 import { fullPath } from "../lib/paths";
+import { canWatch, usePlayer, watch, watchable } from "../lib/player";
 import { attempt, type MenuEntry, useUi } from "../lib/ui";
 import { propertiesLabel, showInFolderLabel } from "../lib/platform";
 
@@ -84,6 +86,7 @@ export function itemMenu(ids: string[]): MenuEntry[] {
               { label: t("Custom size…"), onSelect: () => openTools({ tab: "shrink", paths: [media], preset: "custom" }) },
             ],
           },
+          ...(kindByName(one.fileName) === "image" ? [] : [{ label: t("Search inside videos"), icon: "search" as const, onSelect: () => void openFind([media]) }]),
         ]
       : [];
 
@@ -106,6 +109,7 @@ export function itemMenu(ids: string[]): MenuEntry[] {
       ];
   return [
     { label: t("Open"), icon: "open-file", kbd: "Enter", disabled: !done, onSelect: () => one && actions.open(one.id) },
+    ...(one && watchable(one) && usePlayer.getState().info?.supported ? [{ label: t("Watch"), icon: "play" as const, disabled: !canWatch(one, !!st.missing[one.id], st.progress[one.id]), onSelect: () => void watch(one.id) }] : []),
     { label: showInFolderLabel(), icon: "folder-open", disabled: !one, onSelect: () => one && actions.reveal(one.id) },
     ...sendEntry,
     ...archive,

@@ -2,6 +2,7 @@
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod addons;
 mod announcements;
 #[cfg(any(target_os = "linux", test))]
 mod appimage;
@@ -10,13 +11,16 @@ mod commands;
 mod cpu_env;
 #[cfg(windows)]
 mod dragged;
+mod floating;
 mod i18n;
 mod integration;
 mod packaged;
+mod player;
 mod send;
 mod sound;
 mod tray;
 mod updates;
+mod wheel;
 mod windows;
 
 use prism_core::events::{CaptureSource, CoreEvent};
@@ -54,6 +58,10 @@ fn leave_windows_folder() {
 fn main() {
     #[cfg(windows)]
     cpu_env::restore();
+    // The box an add-on's code runs in is this program again: no window, no log, no second ADM.
+    if std::env::args().nth(1).as_deref() == Some(prism_addon_box::child::FLAG) {
+        prism_addon_box::child::main();
+    }
     // Linux: WebKitGTK picks its renderer itself (#36, #41, #44). Prism 1.1.8–1.2.2 forced the
     // previous one (WEBKIT_DISABLE_DMABUF_RENDERER=1) for less memory, which left windows empty,
     // half drawn or no longer redrawn on KDE Plasma (Intel), Hyprland (AMD) and XWayland. A
@@ -97,6 +105,7 @@ fn main() {
                 windows::show_main(app);
             }
         }))
+        .register_asynchronous_uri_scheme_protocol(addons::PICTURES, addons::serve_picture)
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_process::init())
@@ -132,12 +141,16 @@ fn main() {
             app.manage(core.clone());
             send::init(&handle);
             announcements::init(&handle);
+            updates::try_when_asked(&handle);
             tray::create(&handle)?;
             #[cfg(target_os = "macos")]
             mac_menu(&handle)?;
+            #[cfg(target_os = "macos")]
+            wheel::watch(handle.clone());
             #[cfg(windows)]
             register_completion_taps(&handle)?;
             spawn_event_forwarder(handle.clone(), core.clone());
+            floating::start(handle.clone());
 
             // Startup turned off in Windows (Task Manager, Settings › Apps › Startup) is the
             // user's choice: the setting follows it instead of turning it back on (#247).
@@ -280,6 +293,70 @@ fn main() {
             commands::open_video_url,
             commands::probe_video,
             commands::confirm_video,
+            commands::confirm_pictures,
+            commands::speech_status,
+            commands::speech_jobs,
+            commands::make_searchable,
+            commands::speech_cancel,
+            commands::unsearched_files,
+            commands::searchable_files,
+            commands::freeze_page,
+            commands::spoken_lines,
+            commands::search_spoken,
+            commands::forget_transcript,
+            commands::save_subtitles,
+            commands::save_spoken_clip,
+            commands::spoken_media,
+            commands::phone,
+            commands::set_phone,
+            commands::clear_phone_links,
+            commands::hub_sources,
+            commands::hub_search,
+            commands::hub_files,
+            commands::hub_download,
+            commands::hub_check_source,
+            commands::hub_add_source,
+            commands::hub_remove_source,
+            commands::hub_set_source,
+            player::player_info,
+            player::player_install,
+            player::player_remove,
+            player::player_offer_waiting,
+            player::watch,
+            commands::hub_topics,
+            commands::hub_follow_topic,
+            commands::hub_change_topic,
+            commands::hub_unfollow_topic,
+            commands::hub_check_topic,
+            commands::hub_take_waiting,
+            commands::hub_drop_waiting,
+            addons::addons,
+            addons::addon_link_waiting,
+            addons::addon_offer_link,
+            addons::addon_offer_file,
+            addons::addon_offer_folder,
+            addons::addon_list,
+            addons::addon_list_kept,
+            addons::addon_offer_listed,
+            addons::addon_offer_update,
+            addons::addon_look_for_updates,
+            addons::addon_install,
+            addons::addon_set,
+            addons::addon_configure,
+            addons::addon_screen,
+            addons::addon_remove,
+            addons::addon_log,
+            addons::addon_pack_folder,
+            addons::addon_pack_source,
+            commands::hub_try_source,
+            commands::hub_recipe,
+            commands::hub_export_sources,
+            commands::hub_read_sources,
+            commands::follows,
+            commands::follow,
+            commands::unfollow,
+            commands::pause_follow,
+            commands::check_follow,
             commands::add_subtitles,
             commands::video_file_exists,
             commands::set_pinned,
@@ -355,6 +432,8 @@ fn main() {
             commands::extension_dir,
             commands::extension_folder,
             commands::open_browser,
+            commands::open_extensions_page,
+            commands::start_extension_drag,
             commands::open_extension_store,
             commands::play_sound,
             commands::extract_item,
@@ -363,7 +442,8 @@ fn main() {
             commands::open_window,
             commands::toggle_mini,
             commands::dispose_window,
-            commands::toggle_dropzone,
+            commands::open_wheel,
+            commands::hide_wheel,
             commands::show_main,
             commands::main_window_starts_visible,
             commands::native_material,
@@ -376,6 +456,7 @@ fn main() {
             commands::data_dir,
             commands::clipboard_read,
             commands::clipboard_write,
+            updates::update_source,
             updates::check_update,
             updates::install_update,
             announcements::announcements_feed,
@@ -464,7 +545,7 @@ fn main_window_title_bar<R: tauri::Runtime>(mut context: tauri::Context<R>) -> t
     context
 }
 
-/// macOS app menu: the standard menu plus "Show Prism" (⌘0), so the main window can always be
+/// macOS app menu: the standard menu plus "Show ADM" (⌘0), so the main window can always be
 /// reached even when the menu-bar icon is hidden.
 #[cfg(target_os = "macos")]
 fn mac_menu(app: &AppHandle) -> tauri::Result<()> {
@@ -473,7 +554,7 @@ fn mac_menu(app: &AppHandle) -> tauri::Result<()> {
     if let Some(first) = menu.items()?.into_iter().next()
         && let Some(sub) = first.as_submenu()
     {
-        let show = MenuItem::with_id(app, "show-main", "Show Prism", true, Some("CmdOrCtrl+0"))?;
+        let show = MenuItem::with_id(app, "show-main", "Show ADM", true, Some("CmdOrCtrl+0"))?;
         sub.insert(&show, 1)?;
         sub.insert(&PredefinedMenuItem::separator(app)?, 2)?;
     }
@@ -583,6 +664,7 @@ pub fn apply_shell_settings(app: &AppHandle, settings: &Settings) {
     windows::update_dock(app, windows::main_is_open(app));
     tray::refresh(app);
     tray::sync_visibility(app, settings.general.hide_tray_icon);
+    floating::changed();
 }
 
 /// Whether Prism's startup entry is turned off in Task Manager or Settings › Apps › Startup.
@@ -732,9 +814,17 @@ pub(crate) fn round_corners(window: &tauri::WebviewWindow) {
 pub(crate) fn apply_window_material(window: &tauri::WebviewWindow, settings: &Settings) {
     // Linux (#236): the title bar comes with the window when it's created (see
     // `windows::match_main_title_bar`); switched later, GTK left the window without buttons.
-    if !cfg!(target_os = "linux") {
+    if cfg!(target_os = "windows") {
         let _ = window.set_decorations(settings.appearance.system_title_bar);
     }
+    // macOS: the main window always has the system's frame and its own window buttons, over ADM's
+    // page (tauri.macos.conf.json); the setting asks for the usual title bar above it instead.
+    #[cfg(target_os = "macos")]
+    let _ = window.set_title_bar_style(if settings.appearance.system_title_bar {
+        tauri::TitleBarStyle::Visible
+    } else {
+        tauri::TitleBarStyle::Overlay
+    });
     #[cfg(target_os = "windows")]
     {
         round_corners(window);
@@ -1044,6 +1134,9 @@ fn side_effects(
             }
         }
         CoreEvent::ItemUpdated(item) => {
+            if item.status.is_active() {
+                floating::changed();
+            }
             maybe_open_progress_window(app, &settings, opened_progress, item);
         }
         CoreEvent::CaptureRequested(info) => {
@@ -1070,6 +1163,16 @@ fn side_effects(
             if in_model_queue(item) {
                 // A model's files finish one after another: one notification when the queue is
                 // done instead of a dialog for every config file and weights part.
+            } else if let Some(last) = core.last_of_post(item) {
+                // An album's pictures: one notification for all, not a dialog for each.
+                if last && bursts.notes.allow(NOTES_PER_BURST, NOTE_BURST) {
+                    let folder = item.save_dir.file_name().unwrap_or_default();
+                    notify_about(
+                        "Download complete",
+                        &folder.to_string_lossy(),
+                        Some(&item.id),
+                    );
+                }
             } else if settings.general.show_completion_dialog
                 && !(settings.general.completion_window_in_background_only && main_in_view(app))
                 && !(settings.general.no_completion_window_for_queues && item.queue_id.is_some())
@@ -1122,7 +1225,7 @@ fn side_effects(
                 _ => return,
             };
             let title = i18n::tr(text, &[("secs", &seconds.to_string())]);
-            notify(&title, &i18n::tr("Open Prism to cancel it.", &[]));
+            notify(&title, &i18n::tr("Open ADM to cancel it.", &[]));
         }
         CoreEvent::Notify { title, body } => notify(title, body),
         CoreEvent::LeftToBrowser { host } => notify(
@@ -1190,6 +1293,12 @@ fn side_effects(
             }
         }
         CoreEvent::ShowMain => windows::show_main(app),
+        CoreEvent::AddonLink { url } => addons::show_link(app, url),
+        CoreEvent::Reveal { id } => {
+            if let Err(e) = commands::reveal(&core, app, id) {
+                tracing::warn!("show in folder: {e}");
+            }
+        }
         CoreEvent::ExitRequested => {
             let app = app.clone();
             tauri::async_runtime::spawn(async move { quit(&app).await });
@@ -1232,6 +1341,9 @@ fn side_effects(
             let active = list.len();
             let speed: u64 = list.iter().map(|p| p.speed).sum();
             let is_active = active > 0;
+            if is_active {
+                floating::changed();
+            }
             if *was_active != Some(is_active) || last_tooltip.elapsed().as_secs() >= 1 {
                 if *was_active == Some(true) && !is_active {
                     release_free_memory();
@@ -1266,7 +1378,7 @@ fn init_logging() -> Option<tracing_appender::non_blocking::WorkerGuard> {
     std::fs::create_dir_all(&dir).ok()?;
     let appender = tracing_appender::rolling::Builder::new()
         .rotation(tracing_appender::rolling::Rotation::DAILY)
-        .filename_prefix("prism")
+        .filename_prefix("adm")
         .filename_suffix("log")
         .max_log_files(7)
         .build(&dir)
@@ -1275,7 +1387,7 @@ fn init_logging() -> Option<tracing_appender::non_blocking::WorkerGuard> {
     // The UDP tracker client's only warning is a failed recv_from, which it skips and carries on.
     // On Windows that is every ICMP port unreachable from a tracker that is down (os error
     // 10054): several lines a minute for one dead tracker.
-    let filter = EnvFilter::try_from_env("PRISM_LOG").unwrap_or_else(|_| {
+    let filter = EnvFilter::try_from_env("ADM_LOG").unwrap_or_else(|_| {
         EnvFilter::new(
             "info,prism_core=info,prism_engine=info,hyper=warn,reqwest=warn,librqbit=warn,\
              librqbit_tracker_comms::tracker_comms_udp=error",

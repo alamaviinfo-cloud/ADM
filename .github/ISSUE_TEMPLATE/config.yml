@@ -1,5 +1,5 @@
 blank_issues_enabled: false
 contact_links:
-  - name: Questions & ideas
-    url: https://github.com/FortoGraphy/prism-download-manager/discussions
-    about: Ask and discuss in GitHub Discussions.
+  - name: Guides
+    url: https://github.com/alamaviinfo-cloud/ADM/tree/main/docs/guide
+    about: Installing, the browser extension, Discover, add-ons and the film player.

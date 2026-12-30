@@ -218,6 +218,14 @@ impl JobShared {
         })
     }
 
+    /// The segment table of a transfer that has one.
+    fn table(&self) -> Option<Arc<SegmentTable>> {
+        match self.source.lock().expect("source lock").as_ref()? {
+            ProgressSource::Segmented { table, .. } => Some(table.clone()),
+            _ => None,
+        }
+    }
+
     /// In-memory resume state (not necessarily durable).
     pub(crate) fn resume_state(&self) -> Option<ResumeState> {
         if let Some(s) = self.final_state.lock().expect("final state lock").clone() {
@@ -377,6 +385,34 @@ impl DownloadHandle {
         rx.await.map_err(|_| {
             EngineError::internal("the download stopped before the URL could be changed")
         })?
+    }
+
+    /// Somebody reads the file at `at` while it is being downloaded, or nobody any more: that
+    /// place is fetched first. `hungry`: the reader has been waiting although the place was asked
+    /// for; another connection comes to help. Call it again as the reader moves. Does nothing
+    /// for servers without ranges and for streams (HLS, DASH).
+    pub fn watch(&self, at: Option<u64>, hungry: bool) {
+        if let Some(t) = self.shared.table() {
+            t.watch(at, hungry);
+        }
+    }
+
+    /// How many bytes from `at` on are in the part file without a gap. They can be read.
+    pub fn written_from(&self, at: u64) -> u64 {
+        self.shared.table().map_or(0, |t| t.written_from(at))
+    }
+
+    /// What is in the part file, in order.
+    pub fn written_ranges(&self) -> Vec<std::ops::Range<u64>> {
+        self.shared
+            .table()
+            .map(|t| t.written_ranges())
+            .unwrap_or_default()
+    }
+
+    /// Changes whenever something was written; `None` before the transfer begins.
+    pub fn written_changed(&self) -> Option<tokio::sync::watch::Receiver<u64>> {
+        Some(self.shared.table()?.written_changed())
     }
 
     /// Current progress.

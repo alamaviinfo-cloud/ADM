@@ -3,18 +3,22 @@ import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from "rea
 import { Checkbox } from "../components/Controls";
 import { IconButton } from "../components/IconButton";
 import { openMenuAt } from "../components/MenuHost";
-import { FileTile, ProgressBar } from "../components/Visuals";
+import { DrawnCheck, FileTile, ProgressBar } from "../components/Visuals";
 import { Icon } from "../design/icons";
 import { actions, patchSettings } from "../lib/actions";
 import { type ColumnDef, type ColumnKey, fitColumns, gridTemplate, minRowWidth, moveColumn, resizeEdge, resolveColumns } from "../lib/columns";
 import { formatBytes, formatDate, formatDuration, formatSpeed } from "../lib/format";
 import { t } from "../lib/i18n";
-import { bytesLine, canPause, displayName, formatPct, metaLine, progressOf, queueDistance, statusView } from "../lib/present";
+import { type ListMove, listMove } from "../lib/listMotion";
+import { EASE_OUT, still } from "../lib/motion";
+import { bytesLine, canPause, displayName, formatPct, metaLine, progressOf, queueDistance, statusView, wantsBrowser } from "../lib/present";
 import { shortcutCtrl, shortcutKey } from "../lib/platform";
 import { clickSelect, dragSelect, type MoveKey, moveSelect } from "../lib/selection";
 import { api } from "../lib/api";
 import { archiveNote, archiveStatus, extractProblem } from "../lib/archive";
 import { useApp, useCategoriesShown } from "../lib/store";
+import type { DownloadItem } from "../lib/types";
+import { openUrl } from "../lib/links";
 import { attempt, useUi } from "../lib/ui";
 import { EmptyState } from "./EmptyState";
 import { itemMenu } from "./itemMenu";
@@ -22,7 +26,49 @@ import { columnMenu } from "./TitleRow";
 import { useVisibleIds } from "./useListing";
 import { showInFolderLabel } from "../lib/platform";
 
-const ROW = { comfortable: 44, compact: 30 } as const;
+const ROW = { comfortable: 60, compact: 30 } as const;
+
+/** A row that is gone from the list, where it was, for the moment it takes to leave. */
+interface Leaving {
+  id: string;
+  index: number;
+  top: number;
+  item: DownloadItem;
+}
+
+/** How long rows take to reach their places, and to leave. */
+const GLIDE_MS = 300;
+
+/**
+ * What moves in the list right now (lib/listMotion.ts has the rules). It is worked out while the
+ * changed list is drawn, so the rows' new places and their transition arrive in the same frame.
+ */
+function useListMotion(ids: string[], rowH: number) {
+  const view = useApp((s) => `${s.view.kind}:${"id" in s.view ? s.view.id : ""}`);
+  const search = useApp((s) => s.search);
+  const drawn = useRef(new Map<string, Leaving>());
+  const [now, setNow] = useState<{ ids: string[]; view: string; search: string; rowH: number; move: ListMove | null; leaving: Leaving[]; swaps: number }>({ ids, view, search, rowH, move: null, leaving: [], swaps: 0 });
+  if (now.ids !== ids || now.view !== view || now.search !== search || now.rowH !== rowH) {
+    const move = still() ? null : listMove(now, { ids, view, search }, [...drawn.current.keys()]);
+    const here = new Set(ids);
+    setNow({
+      ids,
+      view,
+      search,
+      rowH,
+      move,
+      // Two deletions in a row: the first row still finishes leaving, unless it is back already.
+      leaving: move?.glide ? [...now.leaving.filter((l) => !here.has(l.id)), ...move.leaving.flatMap((id) => drawn.current.get(id) ?? [])] : [],
+      swaps: now.swaps + (move?.swap ? 1 : 0),
+    });
+  }
+  useEffect(() => {
+    if (!now.move) return;
+    const timer = window.setTimeout(() => setNow((n) => ({ ...n, move: null, leaving: [] })), GLIDE_MS + 40);
+    return () => window.clearTimeout(timer);
+  }, [now.move]);
+  return { ...now, drawn };
+}
 
 export function DownloadTable() {
   const ids = useVisibleIds();
@@ -73,6 +119,18 @@ export function DownloadTable() {
     getItemKey: (i) => ids[i],
   });
   useLayoutEffect(() => virt.measure(), [rowH, virt]);
+
+  const { move, leaving, swaps, drawn } = useListMotion(ids, rowH);
+  const shown = virt.getVirtualItems();
+  useEffect(() => {
+    const { items } = useApp.getState();
+    drawn.current = new Map(shown.flatMap((v) => (items[ids[v.index]] ? [[ids[v.index], { id: ids[v.index], index: v.index, top: v.start, item: items[ids[v.index]] }]] : [])));
+  });
+  // Another section comes in as a page of its own.
+  const inner = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    if (swaps) inner.current?.animate([{ opacity: 0, transform: "translateY(8px)" }, { opacity: 1, transform: "none" }], { duration: 260, easing: EASE_OUT });
+  }, [swaps]);
 
   // Rows added after the first render play a short entrance animation (only those).
   const known = useRef<Set<string> | null>(null);
@@ -207,27 +265,33 @@ export function DownloadTable() {
         }}
       >
         <Header cols={cols} ids={ids} />
-        <div className="table__inner" style={{ height: virt.getTotalSize() }}>
-          {virt.getVirtualItems().map((v) => {
-            const id = ids[v.index];
-            return (
-              <Row
-                key={id}
-                id={id}
-                index={v.index}
-                top={v.start}
-                cols={cols}
-                selected={selected.has(id)}
-                fresh={fresh.has(id)}
-                compact={density === "compact"}
-                reorder={canReorder ? reorder : undefined}
-                dragging={rowDrag?.from === id}
-                dropPos={rowDrag && rowDrag.over === id && rowDrag.from !== id ? (draggedAt < v.index ? "after" : "before") : null}
-                onMouseDown={onRowMouseDown}
-                onContextMenu={onContextMenu}
-              />
-            );
-          })}
+        <div ref={inner} className="table__inner" data-glide={move?.glide || undefined} style={{ height: virt.getTotalSize() }}>
+          {[
+            ...leaving.map((l) => (
+              <Row key={l.id} id={l.id} index={l.index} top={l.top} cols={cols} selected={false} fresh={false} compact={density === "compact"} leaving={l.item} onMouseDown={onRowMouseDown} onContextMenu={onContextMenu} />
+            )),
+            ...shown.map((v) => {
+              const id = ids[v.index];
+              return (
+                <Row
+                  key={id}
+                  id={id}
+                  index={v.index}
+                  top={v.start}
+                  cols={cols}
+                  selected={selected.has(id)}
+                  fresh={fresh.has(id)}
+                  arriving={move?.arriving.has(id)}
+                  compact={density === "compact"}
+                  reorder={canReorder ? reorder : undefined}
+                  dragging={rowDrag?.from === id}
+                  dropPos={rowDrag && rowDrag.over === id && rowDrag.from !== id ? (draggedAt < v.index ? "after" : "before") : null}
+                  onMouseDown={onRowMouseDown}
+                  onContextMenu={onContextMenu}
+                />
+              );
+            }),
+          ]}
         </div>
         {!ids.length && <EmptyState />}
       </div>
@@ -364,6 +428,10 @@ interface RowProps {
   cols: ColumnDef[];
   selected: boolean;
   fresh: boolean;
+  /** New in this list (a filter was changed), though not a new download. */
+  arriving?: boolean;
+  /** Gone from the list: drawn as it last was while it leaves. */
+  leaving?: DownloadItem;
   compact: boolean;
   reorder?: RowReorder;
   dragging?: boolean;
@@ -404,6 +472,19 @@ function dragOutProps(id: string) {
   };
 }
 
+/** True for the moment after a download finishes before one's eyes; not for one finished long ago. */
+function useJustFinished(status: string | undefined): boolean {
+  const [seen, setSeen] = useState({ status, just: false });
+  if (seen.status !== status) setSeen({ status, just: status === "completed" && !!seen.status && !still() });
+  const { just } = seen;
+  useEffect(() => {
+    if (!just) return;
+    const timer = window.setTimeout(() => setSeen((s) => ({ ...s, just: false })), 1600);
+    return () => window.clearTimeout(timer);
+  }, [just]);
+  return just;
+}
+
 const Row = memo(function Row({
   id,
   index,
@@ -411,6 +492,8 @@ const Row = memo(function Row({
   cols,
   selected,
   fresh,
+  arriving,
+  leaving,
   compact,
   reorder,
   dragging,
@@ -418,11 +501,12 @@ const Row = memo(function Row({
   onMouseDown,
   onContextMenu,
 }: RowProps) {
-  const item = useApp((s) => s.items[id]);
+  const item = useApp((s) => s.items[id]) ?? leaving;
   const progress = useApp((s) => s.progress[id]);
   const categories = useApp((s) => s.categories);
   const showCats = useCategoriesShown();
   const gone = useApp((s) => !!s.missing[id]);
+  const finished = useJustFinished(progress?.status ?? item?.status);
   if (!item) return null;
   const sv = statusView(item, progress);
   const p = progressOf(item, progress);
@@ -464,7 +548,7 @@ const Row = memo(function Row({
               data-tip={missing && compact ? t("Moved or deleted since it was downloaded.") : undefined}
               {...(dragOut ? dragOutProps(id) : {})}
             >
-              <FileTile item={item} size={compact ? 20 : 28} thumbWidth={compact ? 28 : 44} />
+              <FileTile item={item} size={compact ? 20 : 36} thumbWidth={compact ? 28 : 56} />
             </span>
             <div className="name">
               <div className="name__t" title={item.fileName}>
@@ -491,6 +575,14 @@ const Row = memo(function Row({
                       {" · "}
                     </span>
                   )}
+                  {wantsBrowser(item, status) && (
+                    <>
+                      <button type="button" className="link-btn" onMouseDown={(e) => e.stopPropagation()} onClick={() => void attempt(openUrl(item.url))}>
+                        {t("Open in browser")}
+                      </button>
+                      {" · "}
+                    </>
+                  )}
                   {metaLine(item, showCats ? categories : [])}
                 </div>
               )}
@@ -506,14 +598,14 @@ const Row = memo(function Row({
       case "status":
         return (
           <div key="status" className={`st st--${sv.tone}`} data-tip={sv.detail !== sv.label ? sv.detail : undefined}>
-            <Icon name={sv.icon} size={13} strokeWidth={2} />
+            {finished ? <DrawnCheck size={13} /> : <Icon name={sv.icon} size={13} strokeWidth={2} />}
             <span>{status === "failed" || status === "processing" ? sv.detail : sv.label}</span>
           </div>
         );
       case "progress": {
         const left = !statusShown && !live ? (
           <span className={`st st--${sv.tone}`}>
-            <Icon name={sv.icon} size={12} strokeWidth={2} />
+            {finished ? <DrawnCheck size={12} /> : <Icon name={sv.icon} size={12} strokeWidth={2} />}
             <span>{status === "paused" && p.pct != null ? t("Paused · {percent}", { percent: formatPct(p.pct) }) : sv.detail}</span>
           </span>
         ) : (
@@ -576,11 +668,12 @@ const Row = memo(function Row({
 
   return (
     <div
-      className={`row cols${selected ? " is-selected" : ""}${fresh ? " row--new" : ""}${dragging ? " row--dragging" : ""}${dropPos === "before" ? " row--drop-before" : ""}${dropPos === "after" ? " row--drop-after" : ""}`}
+      className={`row cols${selected ? " is-selected" : ""}${leaving ? " row--leaving" : fresh ? " row--new" : arriving ? " row--arriving" : ""}${finished ? " row--finished" : ""}${dragging ? " row--dragging" : ""}${dropPos === "before" ? " row--drop-before" : ""}${dropPos === "after" ? " row--drop-after" : ""}`}
       role="row"
       aria-rowindex={index + 1}
       aria-selected={selected}
-      data-row-id={id}
+      data-row-id={leaving ? undefined : id}
+      aria-hidden={leaving ? true : undefined}
       style={{ transform: `translateY(${top}px)` }}
       onMouseDown={(e) => onMouseDown(e, id)}
       onDoubleClick={() => actions.activate(id)}

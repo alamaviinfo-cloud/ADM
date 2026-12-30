@@ -130,6 +130,7 @@ impl RemoteFile {
                 self.ctx.set_validators(Validators {
                     total: Some(total),
                     etag: header_string(resp.headers(), header::ETAG),
+                    last_modified: header_string(resp.headers(), header::LAST_MODIFIED),
                     ranged: true,
                     content_md5: super::whole_file_md5(resp.headers()),
                 });

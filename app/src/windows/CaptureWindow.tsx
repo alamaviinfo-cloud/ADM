@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Checkbox, Segmented, Select, TextArea, TextField } from "../components/Controls";
 import { RecentDirs } from "../components/RecentDirs";
-import { LogoMark } from "../components/LogoMark";
+import { AdmMark } from "../components/AdmMark";
 import { openMenuAt } from "../components/MenuHost";
 import { SecondaryDownloadButton } from "../components/SecondaryDownloadButton";
 import { FileTile } from "../components/Visuals";
@@ -139,7 +139,7 @@ export default function CaptureWindow({ id }: { id: string }) {
   const lowSpace = cap?.size != null && free != null && free < cap.size;
 
   return (
-    <WindowFrame kind="capture" title={t("Download file")} icon={<LogoMark size={18} glass="indigo" />} onClose={cancel} className="capture">
+    <WindowFrame kind="capture" title={t("Download file")} icon={<AdmMark size={18} />} onClose={cancel} className="capture">
       <div className="wbody">
         <div className="field">
           <span className="field__label">{t("Address")}</span>

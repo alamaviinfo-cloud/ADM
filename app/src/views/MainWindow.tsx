@@ -1,27 +1,37 @@
 import { AnimatePresence, motion } from "motion/react";
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import { handleDrop } from "../lib/drop";
 import { win } from "../lib/win";
 import { Icon } from "../design/icons";
 import { actions } from "../lib/actions";
-import { api, onAppEvent } from "../lib/api";
+import { loadAddons, showBlocked, showClicked } from "../lib/addons";
+import { api, inTauri, onAppEvent } from "../lib/api";
 import { t } from "../lib/i18n";
+import { followPlayer } from "../lib/player";
 import { useApp } from "../lib/store";
 import { attempt, toast, useUi } from "../lib/ui";
+import { useMedia, WIDE_WINDOW } from "../lib/useMedia";
+import { ActivityPanel } from "./ActivityPanel";
 import { BottomPane } from "./BottomPane";
 import { useWhatsNew } from "./sheets/WhatsNewSheet";
 import { useAnnouncements } from "./sheets/AnnouncementSheet";
 import { ConnectBanner } from "./BrowserConnect";
 import { Dialogs } from "./dialogs/Dialogs";
 import { DownloadTable } from "./DownloadTable";
+import { AddonCard } from "./AddonCard";
+import { PlayerOffer } from "./PlayerAddon";
+import { AddonPage } from "./AddonPage";
+import { AddonsView } from "./AddonsView";
+import { HubView } from "./HubView";
 import { Onboarding } from "./Onboarding";
 import { PostActionBanner } from "./PostActionBanner";
 import { Sheets } from "./Sheets";
-import { Sidebar } from "./Sidebar";
+import { Sidebar, toggleSidebar } from "./Sidebar";
 import { StatusBar } from "./StatusBar";
 import { TitleRow } from "./TitleRow";
 import { UpdateBanner } from "./UpdateBanner";
 import { Toolbar } from "./Toolbar";
+import { useActivityEdge, useSideEdge } from "./useEdges";
 import { listIds } from "./useListing";
 import { IS_MAC, shortcutCtrl, shortcutKey } from "../lib/platform";
 
@@ -31,13 +41,24 @@ const isTyping = (target: EventTarget | null) => {
 };
 
 export function MainWindow() {
-  const bottomOpen = useUi((s) => s.bottomOpen);
-  const bottomHeight = useUi((s) => s.bottomHeight);
   const dragOver = useUi((s) => s.dragOver);
   // Settings › Appearance › "Compact view": just the list (no sidebar, details pane or tips).
   const compact = useApp((s) => s.settings?.appearance.compactView ?? false);
-  const detailsOpen = bottomOpen && !compact;
-  const rail = useUi((s) => s.sidebarCollapsed);
+  const hub = useApp((s) => s.view.kind === "hub");
+  const addons = useApp((s) => s.view.kind === "addons");
+  const own = useApp((s) => (s.view.kind === "addon" ? s.view.id : ""));
+  const page = hub || addons || !!own;
+  // Compact view has no sidebar to leave Discover or the add-ons by.
+  useEffect(() => {
+    if (page && compact) useApp.getState().setView({ kind: "all" });
+  }, [page, compact]);
+  const wide = useMedia(WIDE_WINDOW);
+  const column = useUi((s) => s.activityOpen) && wide && !compact;
+  // Discover's cards need the room.
+  const activity = column && !page;
+  const sheet = useRef<HTMLElement>(null);
+  const { aside, rail, gripProps } = useSideEdge(sheet, compact);
+  const { aside: activityAside, shown: activityShown } = useActivityEdge(sheet, activity, compact);
 
   useEffect(() => {
     // Shown after the first paint, unless Prism started in the background (autostart) or
@@ -69,6 +90,9 @@ export function MainWindow() {
     return () => off?.();
   }, []);
 
+  // The left panel has the pages of add-ons.
+  useEffect(() => void loadAddons().catch(() => {}), []);
+
   useGlobalShortcuts();
   useCoreNotifications();
   useMissingFiles();
@@ -94,19 +118,34 @@ export function MainWindow() {
   };
 
   return (
-    <div className={compact ? "win canvas win--compact" : rail ? "win canvas win--rail" : "win canvas"} onDragOver={onDragOver} onDragLeave={onDragLeave} onDrop={onDrop}>
-      {!compact && <Sidebar />}
-      <main className="sheet" style={{ ["--bottom-h" as string]: detailsOpen ? `${bottomHeight}px` : "0px" }}>
+    <div className={`win canvas${compact ? " win--compact" : rail ? " win--rail" : ""}${activity ? " win--activity" : ""}`} onDragOver={onDragOver} onDragLeave={onDragLeave} onDrop={onDrop}>
+      {!inTauri && IS_MAC && <MacLights />}
+      {!compact && <Sidebar cards={!column} edge={aside} />}
+      {!compact && <div className="side-grip" aria-label={t("Library")} {...gripProps} />}
+      <main ref={sheet} className="sheet">
         <Toolbar />
-        <TitleRow />
-        <div className="banner-stack">
-          <UpdateBanner />
-          {!compact && <ConnectBanner onOpen={() => useUi.getState().openSheet({ kind: "settings", section: "browser" })} />}
-        </div>
-        <DownloadTable />
-        {!compact && <BottomPane />}
-        <StatusBar />
+        {hub ? (
+          <HubView />
+        ) : addons ? (
+          <AddonsView />
+        ) : own ? (
+          <AddonPage id={own} />
+        ) : (
+          <>
+            <TitleRow />
+            <div className="banner-stack">
+              <UpdateBanner />
+              {!compact && <ConnectBanner onOpen={() => useUi.getState().openSheet({ kind: "settings", section: "browser" })} />}
+            </div>
+            <section className="listpanel">
+              <DownloadTable />
+              {!compact && <BottomPane />}
+              <StatusBar />
+            </section>
+          </>
+        )}
       </main>
+      {activityShown && <ActivityPanel edge={activityAside} />}
       <PostActionBanner />
       <AnimatePresence>
         {dragOver && (
@@ -123,10 +162,21 @@ export function MainWindow() {
       </AnimatePresence>
       <Sheets />
       <Dialogs />
+      <AddonCard />
+      <PlayerOffer />
       <Onboarding />
     </div>
   );
 }
+
+/** The system's window buttons, drawn only where there is no system window (the browser preview). */
+const MacLights = () => (
+  <span className="mac-lights" aria-hidden="true">
+    <i />
+    <i />
+    <i />
+  </span>
+);
 
 /** Marks finished downloads whose file was moved or deleted outside Prism (#225): checked soon
  * after opening, when the window comes back to the front, and every minute while it's shown;
@@ -169,6 +219,8 @@ function useGlobalShortcuts() {
       else if (ctrl && (k === "k" || k === "f")) ui.focusSearch();
       else if (ctrl && k === ",") ui.openSheet({ kind: "settings" });
       else if (ctrl && k === "l") void actions.toggleLimiter();
+      // Ctrl+Alt is AltGr on many keyboards: there it types a letter wherever text is written.
+      else if (e.altKey && k === "s" && (IS_MAC ? e.metaKey : e.ctrlKey && !isTyping(e.target))) toggleSidebar();
       else if (e.key === "F2" && sel.length) ui.openDialog({ kind: "properties", id: sel[sel.length - 1] });
       else if (isTyping(e.target)) handled = false;
       else if (ctrl && k === "a") useApp.getState().select(listIds(useApp.getState(), ui.filter));
@@ -189,11 +241,17 @@ function useGlobalShortcuts() {
 /** Toasts for failures / notifications coming from the core while the main window is open. */
 function useCoreNotifications() {
   useEffect(() => {
+    const off = followPlayer();
+    return () => void off.then((f) => f());
+  }, []);
+  useEffect(() => {
     let off: (() => void) | undefined;
     void import("../lib/api").then(({ onCoreEvent }) =>
       onCoreEvent((e) => {
         if (e.type === "failed") toast(t("Download failed"), { kind: "error", body: `${e.payload.fileName}${e.payload.error ? ` — ${e.payload.error}` : ""}` });
         else if (e.type === "queueFinished") toast(t("{name} finished", { name: e.payload.name }), { kind: "success" });
+        else if (e.type === "addonLink") void showClicked();
+        else if (e.type === "addonsBlocked") void showBlocked(e.payload);
         else if (e.type === "notify") toast(e.payload.title, { body: e.payload.body });
         else if (e.type === "clipboardUrls" && e.payload.length)
           toast(e.payload.length > 1 ? t("{count} links copied", { count: e.payload.length }) : t("Link copied"), {
@@ -201,7 +259,11 @@ function useCoreNotifications() {
             // The core opens the Download Links window for the batch itself (#37).
             action: { label: t("Download"), run: () => (e.payload.length > 1 ? void attempt(api.batchFromText(e.payload.join("\n")), t("Could not add the links")) : void actions.addUrl(e.payload[0])) },
           });
-      }).then((u) => (off = u)),
+      }).then((u) => {
+        off = u;
+        // One that was clicked while there was no main window.
+        void showClicked();
+      }),
     );
     return () => off?.();
   }, []);

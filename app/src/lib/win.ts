@@ -2,6 +2,7 @@
 
 import { api, inTauri } from "./api";
 import { demoHost } from "./demoHost";
+import { IS_MAC } from "./platform";
 
 async function current() {
   if (!inTauri) return null;
@@ -14,7 +15,15 @@ export const win = {
     const w = await current();
     if (w) {
       await w.show();
+      // The floating drop comes by itself: it never takes the keyboard.
+      if (w.label === "dropzone") return;
       await w.setFocus();
+      // macOS cuts a see-through window's shadow from what it showed first, which is before the
+      // page has its rounded corners: dark ticks stayed in them. Made again, it fits.
+      if (IS_MAC && w.label !== "main") {
+        await w.setShadow(false);
+        await w.setShadow(true);
+      }
     }
   },
   /** Closes this window for good (dialogs are destroyed, not kept hidden); the main window
@@ -26,6 +35,8 @@ export const win = {
     if (w.label === "main") await w.close();
     else await api.disposeWindow().catch(() => w.destroy());
   },
+  /** Moves the window with the pointer, from a press that is still held. */
+  drag: async () => (await current())?.startDragging(),
   label: async () => (await current())?.label ?? null,
   hide: async () => (await current())?.hide(),
   minimize: async () => (await current())?.minimize(),

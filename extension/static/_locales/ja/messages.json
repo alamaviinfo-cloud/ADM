@@ -1,12 +1,12 @@
 {
   "extensionName": {
-    "message": "Prism ダウンロードマネージャー"
+    "message": "ADM ダウンロードマネージャー"
   },
   "extensionDescription": {
-    "message": "ブラウザーのダウンロード、動画、リンクを Prism に送ります。"
+    "message": "ブラウザーのダウンロード、動画、リンクを ADM に送ります。"
   },
   "extensionOptions": {
-    "message": "Prism — 拡張機能の設定"
+    "message": "ADM — 拡張機能の設定"
   },
   "downloadManager": {
     "message": "ダウンロードマネージャー"
@@ -24,13 +24,13 @@
     "message": "ブラウザー連携が設定されていません"
   },
   "prismUnreachable": {
-    "message": "Prism に接続できません"
+    "message": "ADM に接続できません"
   },
   "repairHint": {
-    "message": "Prism の「設定 → ブラウザー連携」で「修復」をクリックしてください。"
+    "message": "ADM の「設定 → ブラウザー連携」で「修復」をクリックしてください。"
   },
   "startOrRepairHint": {
-    "message": "Prism を起動するか、「設定 → ブラウザー連携」で「修復」をクリックしてください。接続するまではブラウザーでダウンロードします。"
+    "message": "ADM を起動するか、「設定 → ブラウザー連携」で「修復」をクリックしてください。接続するまではブラウザーでダウンロードします。"
   },
   "details": {
     "message": "詳細：$value1$",
@@ -41,7 +41,7 @@
     }
   },
   "startPrism": {
-    "message": "Prism を起動"
+    "message": "ADM を起動"
   },
   "retry": {
     "message": "再試行"
@@ -56,7 +56,7 @@
     "message": "一時停止中。ブラウザーでダウンロードします"
   },
   "matchingOpenInPrism": {
-    "message": "条件に合うファイルは Prism でダウンロードします"
+    "message": "条件に合うファイルは ADM でダウンロードします"
   },
   "pauseCapture": {
     "message": "取り込みを一時停止"
@@ -83,19 +83,19 @@
     "message": "すべての動画"
   },
   "openPrism": {
-    "message": "Prism を開く"
+    "message": "ADM を開く"
   },
   "options": {
     "message": "設定"
   },
   "sentToPrism": {
-    "message": "Prism に送りました"
+    "message": "ADM に送りました"
   },
   "sentOne": {
-    "message": "1 件を Prism に送りました"
+    "message": "1 件を ADM に送りました"
   },
   "sentMany": {
-    "message": "$value1$ 件を Prism に送りました",
+    "message": "$value1$ 件を ADM に送りました",
     "placeholders": {
       "value1": {
         "content": "$1"
@@ -109,19 +109,19 @@
     "message": "問題が発生しました"
   },
   "extensionRestarting": {
-    "message": "Prism 拡張機能が再起動しています。しばらくしてからやり直してください"
+    "message": "ADM 拡張機能が再起動しています。しばらくしてからやり直してください"
   },
   "browserIntegration": {
-    "message": "Prism のブラウザー連携"
+    "message": "ADM のブラウザー連携"
   },
   "settingsFollowApp": {
-    "message": "Prism 本体の設定に従います。"
+    "message": "ADM 本体の設定に従います。"
   },
   "syncFromPrism": {
-    "message": "Prism から同期"
+    "message": "ADM から同期"
   },
   "captureHint": {
-    "message": "条件に合うブラウザーのダウンロードを Prism に送ります。"
+    "message": "条件に合うブラウザーのダウンロードを ADM に送ります。"
   },
   "showVideoButton": {
     "message": "動画に「ダウンロード」ボタンを表示"
@@ -133,7 +133,7 @@
     "message": "小さいボタン"
   },
   "smallButtonHint": {
-    "message": "小さな丸い Prism アイコンを表示し、動画を隠す範囲を抑えます。"
+    "message": "小さな丸い ADM アイコンを表示し、動画を隠す範囲を抑えます。"
   },
   "movableButton": {
     "message": "動画ボタンを移動できるようにする"
@@ -163,7 +163,7 @@
     "message": "キーを押したときだけ取り込む"
   },
   "holdToCaptureHint": {
-    "message": "ブラウザーは通常どおりダウンロードします。リンクをクリックするときにキーを押すと、Prism に送ります。上で「なし」以外のキーを選んでください。"
+    "message": "ブラウザーは通常どおりダウンロードします。リンクをクリックするときにキーを押すと、ADM に送ります。上で「なし」以外のキーを選んでください。"
   },
   "none": {
     "message": "なし"
@@ -220,10 +220,10 @@
     }
   },
   "videoSites": {
-    "message": "Prism が動画形式を調べるサイト（画質の選択）"
+    "message": "ADM が動画形式を調べるサイト（画質の選択）"
   },
   "videoSitesHint": {
-    "message": "これらのサイトでは、動画ボタンが Prism 本体に利用できる形式を問い合わせます。"
+    "message": "これらのサイトでは、動画ボタンが ADM 本体に利用できる形式を問い合わせます。"
   },
   "resetDefaults": {
     "message": "既定値に戻す"
@@ -232,7 +232,7 @@
     "message": "保存"
   },
   "localOverridesApp": {
-    "message": "Prism 本体$value1$の設定に従います。ここで保存すると、このブラウザーの設定が優先されます。",
+    "message": "ADM 本体$value1$の設定に従います。ここで保存すると、このブラウザーの設定が優先されます。",
     "placeholders": {
       "value1": {
         "content": "$1"
@@ -240,7 +240,7 @@
     }
   },
   "usingLocalSettings": {
-    "message": "このブラウザーの設定を使用しています。「Prism から同期」で本体の設定に戻せます。"
+    "message": "このブラウザーの設定を使用しています。「ADM から同期」で本体の設定に戻せます。"
   },
   "saved": {
     "message": "保存しました。"
@@ -252,13 +252,13 @@
     "message": "既定値に戻しました。適用するには「保存」をクリックしてください。"
   },
   "askingPrism": {
-    "message": "Prism に問い合わせ中…"
+    "message": "ADM に問い合わせ中…"
   },
   "settingsSynced": {
-    "message": "Prism から設定を同期しました。"
+    "message": "ADM から設定を同期しました。"
   },
   "syncFailed": {
-    "message": "Prism に接続できませんでした（$value1$）。アプリが起動しているか確認してください。",
+    "message": "ADM に接続できませんでした（$value1$）。アプリが起動しているか確認してください。",
     "placeholders": {
       "value1": {
         "content": "$1"
@@ -269,28 +269,28 @@
     "message": "応答なし"
   },
   "downloadWithPrism": {
-    "message": "Prism でダウンロード"
+    "message": "ADM でダウンロード"
   },
   "downloadSelectionWithPrism": {
-    "message": "選択範囲のリンクを Prism でダウンロード"
+    "message": "選択範囲のリンクを ADM でダウンロード"
   },
   "downloadAllLinksWithPrism": {
-    "message": "すべてのリンクを Prism でダウンロード"
+    "message": "すべてのリンクを ADM でダウンロード"
   },
   "downloadAllImagesWithPrism": {
-    "message": "すべての画像を Prism でダウンロード"
+    "message": "すべての画像を ADM でダウンロード"
   },
   "downloadAllVideosWithPrism": {
-    "message": "すべての動画を Prism でダウンロード"
+    "message": "すべての動画を ADM でダウンロード"
   },
   "downloadThisVideo": {
-    "message": "この動画を Prism でダウンロード"
+    "message": "この動画を ADM でダウンロード"
   },
   "hidePrismForVideo": {
-    "message": "この動画の Prism ボタンを隠す"
+    "message": "この動画の ADM ボタンを隠す"
   },
   "hidePrismUntilReload": {
-    "message": "ページを再読み込みするまで、この動画の Prism ボタンを隠す"
+    "message": "ページを再読み込みするまで、この動画の ADM ボタンを隠す"
   },
   "findingQualities": {
     "message": "利用できる画質を確認中…"
@@ -305,7 +305,7 @@
     "message": "検出済み"
   },
   "overlayRestarting": {
-    "message": "Prism 拡張機能が再起動しています。しばらくしてからやり直してください。"
+    "message": "ADM 拡張機能が再起動しています。しばらくしてからやり直してください。"
   },
   "thisVideo": {
     "message": "この動画"
@@ -335,13 +335,13 @@
     "message": "送信中…"
   },
   "prismUnavailable": {
-    "message": "Prism に接続できません"
+    "message": "ADM に接続できません"
   },
   "failed": {
     "message": "失敗"
   },
   "couldNotReachPrism": {
-    "message": "Prism に接続できませんでした"
+    "message": "ADM に接続できませんでした"
   },
   "badgeUnreachable": {
     "message": "接続できません"
@@ -358,22 +358,22 @@
     }
   },
   "videoIntegrationMissing": {
-    "message": "ブラウザー連携が設定されていません。Prism の「設定 → ブラウザー連携」を開いてください。"
+    "message": "ブラウザー連携が設定されていません。ADM の「設定 → ブラウザー連携」を開いてください。"
   },
   "videoPrismNotRunning": {
-    "message": "Prism が起動していないため、このページで見つかったストリームを表示します。"
+    "message": "ADM が起動していないため、このページで見つかったストリームを表示します。"
   },
   "videoProbeTimeout": {
-    "message": "Prism の読み込みがタイムアウトしたため、このページで見つかったストリームを表示します。"
+    "message": "ADM の読み込みがタイムアウトしたため、このページで見つかったストリームを表示します。"
   },
   "videoCookiesFailed": {
-    "message": "Prism がブラウザーの Cookie を読み込めませんでした（設定 → 動画とストリーム → ブラウザーの Cookie を使う）。このページで見つかったストリームを表示します。"
+    "message": "ADM がブラウザーの Cookie を読み込めませんでした（設定 → 動画とストリーム → ブラウザーの Cookie を使う）。このページで見つかったストリームを表示します。"
   },
   "videoLoginRequired": {
     "message": "この動画にはログインが必要です。このブラウザーでサイトにログインしてからやり直してください。"
   },
   "videoFormatsFailed": {
-    "message": "Prism が動画形式を取得できなかったため、このページで見つかったストリームを表示します。動画だけ、または音声だけの形式が含まれることがあります。"
+    "message": "ADM が動画形式を取得できなかったため、このページで見つかったストリームを表示します。動画だけ、または音声だけの形式が含まれることがあります。"
   },
   "videoSiteExcluded": {
     "message": "このサイトは「取り込み対象外のサイト」に含まれています。"
@@ -382,7 +382,7 @@
     "message": "このページにダウンロード可能な形式が見つかりませんでした。"
   },
   "videoDeclined": {
-    "message": "Prism はこの動画を受け付けませんでした"
+    "message": "ADM はこの動画を受け付けませんでした"
   },
   "mediaGone": {
     "message": "メディアが見つかりません。別のページに移動していないか確認してください。"
@@ -395,5 +395,426 @@
   },
   "quality": {
     "message": "画質"
+  },
+  "withSubtitles": {
+    "message": "字幕つき"
+  },
+  "takePart": {
+    "message": "一部だけ"
+  },
+  "allQualities": {
+    "message": "すべての画質"
+  },
+  "showInFolder": {
+    "message": "フォルダーを開く"
+  },
+  "haveAlready": {
+    "message": "すでに保存済みです"
+  },
+  "pause": {
+    "message": "一時停止"
+  },
+  "resume": {
+    "message": "再開"
+  },
+  "partStart": {
+    "message": "開始"
+  },
+  "partEnd": {
+    "message": "終了"
+  },
+  "partNow": {
+    "message": "再生中の位置"
+  },
+  "partGet": {
+    "message": "この部分を保存 · $value1$",
+    "placeholders": {
+      "value1": {
+        "content": "$1"
+      }
+    }
+  },
+  "partNotReady": {
+    "message": "動画を少し再生してから範囲を選んでください。"
+  },
+  "back": {
+    "message": "戻る"
+  },
+  "foundMany": {
+    "message": "このページに $value1$ 件",
+    "placeholders": {
+      "value1": {
+        "content": "$1"
+      }
+    }
+  },
+  "foundOne": {
+    "message": "このページに 1 件"
+  },
+  "foundNone": {
+    "message": "まだ何もありません"
+  },
+  "siteOff": {
+    "message": "このサイトではオフ"
+  },
+  "siteSwitch": {
+    "message": "このサイトで ADM を使う"
+  },
+  "siteOffHint": {
+    "message": "上のスイッチをオンにすると表示されます。"
+  },
+  "all": {
+    "message": "すべて"
+  },
+  "images": {
+    "message": "画像"
+  },
+  "pickHint": {
+    "message": "ほしいものをクリック"
+  },
+  "getOne": {
+    "message": "これを保存"
+  },
+  "getMany": {
+    "message": "$value1$ 件を保存",
+    "placeholders": {
+      "value1": {
+        "content": "$1"
+      }
+    }
+  },
+  "pickAll": {
+    "message": "すべて選択"
+  },
+  "pickNone": {
+    "message": "選択を解除"
+  },
+  "lasso": {
+    "message": "なげなわ"
+  },
+  "lassoHint": {
+    "message": "ほしい画像を囲んでください"
+  },
+  "lassoHintMore": {
+    "message": "スクロールして囲むと追加できます"
+  },
+  "lassoOne": {
+    "message": "1 枚を選択"
+  },
+  "lassoMany": {
+    "message": "$value1$ 枚を選択",
+    "placeholders": {
+      "value1": {
+        "content": "$1"
+      }
+    }
+  },
+  "lassoEmpty": {
+    "message": "画像がありません。もう一度囲んでください。"
+  },
+  "largestVersions": {
+    "message": "最大サイズ"
+  },
+  "asZip": {
+    "message": "ZIP にする"
+  },
+  "cancel": {
+    "message": "キャンセル"
+  },
+  "cannotHere": {
+    "message": "このページではブラウザーが許可していません"
+  },
+  "tonight": {
+    "message": "夜間に"
+  },
+  "tonightHint": {
+    "message": "パソコンがついていれば 1:00 に開始"
+  },
+  "tonightOk": {
+    "message": "夜間に保存します"
+  },
+  "links": {
+    "message": "リンク"
+  },
+  "runningNow": {
+    "message": "保存中"
+  },
+  "waiting": {
+    "message": "待機中"
+  },
+  "paused": {
+    "message": "一時停止中"
+  },
+  "preparing": {
+    "message": "準備中"
+  },
+  "timeLeft": {
+    "message": "残り $value1$",
+    "placeholders": {
+      "value1": {
+        "content": "$1"
+      }
+    }
+  },
+  "moreInApp": {
+    "message": "ADM にあと $value1$ 件",
+    "placeholders": {
+      "value1": {
+        "content": "$1"
+      }
+    }
+  },
+  "fileForMac": {
+    "message": "お使いの Mac 用はこれです"
+  },
+  "fileForWindows": {
+    "message": "お使いの Windows 用はこれです"
+  },
+  "fileForLinux": {
+    "message": "お使いの Linux 用はこれです"
+  },
+  "fileForAndroid": {
+    "message": "お使いの端末用はこれです"
+  },
+  "fileOutOf": {
+    "message": "$value1$ 個の中の正しいファイル",
+    "placeholders": {
+      "value1": {
+        "content": "$1"
+      }
+    }
+  },
+  "fileChipUnsure": {
+    "message": "Apple チップ搭載 Mac 用です。Intel Mac では別のものを選んでください。"
+  },
+  "chooseOther": {
+    "message": "ほかを選ぶ"
+  },
+  "hideThis": {
+    "message": "隠す"
+  },
+  "fileHelper": {
+    "message": "正しいファイルを教える"
+  },
+  "fileHelperHint": {
+    "message": "パソコンの種類ごとにファイルがあるページで、合うものを表示します。開いたPDFではダウンロードを提案します。"
+  },
+  "pdfOpen": {
+    "message": "このPDFを保存"
+  },
+  "freezePage": {
+    "message": "ページを保存"
+  },
+  "freezeHint": {
+    "message": "ページを1つのファイルに。オフラインでも、ページが消えても開けます。"
+  },
+  "freezing": {
+    "message": "ページを取得中…"
+  },
+  "books": {
+    "message": "本"
+  },
+  "files": {
+    "message": "ファイル"
+  },
+  "format": {
+    "message": "形式"
+  },
+  "lookBehind": {
+    "message": "リンク先の本も探す"
+  },
+  "lookBehindHint": {
+    "message": "このページからリンクされた同じサイトのページを最大$value1$件読みます。",
+    "placeholders": {
+      "value1": {
+        "content": "$1"
+      }
+    }
+  },
+  "lookingBehind": {
+    "message": "$value2$ページ中$value1$件を確認 · 本$value3$冊",
+    "placeholders": {
+      "value1": {
+        "content": "$1"
+      },
+      "value2": {
+        "content": "$2"
+      },
+      "value3": {
+        "content": "$3"
+      }
+    }
+  },
+  "stopLooking": {
+    "message": "停止"
+  },
+  "lookDone": {
+    "message": "リンク先$value1$ページを確認 · 本$value2$冊",
+    "placeholders": {
+      "value1": {
+        "content": "$1"
+      },
+      "value2": {
+        "content": "$2"
+      }
+    }
+  },
+  "lookRefused": {
+    "message": "このサイトはプログラムによる閲覧を許可していません。"
+  },
+  "getBook": {
+    "message": "この本を保存"
+  },
+  "formatsMany": {
+    "message": "$value1$つの形式",
+    "placeholders": {
+      "value1": {
+        "content": "$1"
+      }
+    }
+  },
+  "pdfDirect": {
+    "message": "PDFのリンクを直接ADMへ送る"
+  },
+  "pdfDirectHint": {
+    "message": "クリックすると開かずにダウンロードします。"
+  },
+  "getPaper": {
+    "message": "この論文を保存"
+  },
+  "browserTook": {
+    "message": "このサイトはADMを受け付けません"
+  },
+  "browserTookOne": {
+    "message": "ファイルはブラウザーがダウンロードしています。"
+  },
+  "browserTookMany": {
+    "message": "$value1$件のファイルをブラウザーがダウンロードしています。",
+    "placeholders": {
+      "value1": {
+        "content": "$1"
+      }
+    }
+  },
+  "browserRefused": {
+    "message": "ブラウザーでも取得できないファイルがあります"
+  },
+  "browserRefusedHint": {
+    "message": "$value1$：サイトで開いて保存してください。",
+    "placeholders": {
+      "value1": {
+        "content": "$1"
+      }
+    }
+  },
+  "addSite": {
+    "message": "このサイトをソースに追加"
+  },
+  "addSiteHint": {
+    "message": "以後、ADM の「見つける」でほかのソースと一緒に検索できます"
+  },
+  "siteIsSource": {
+    "message": "ソースに登録済み"
+  },
+  "siteBuiltIn": {
+    "message": "ADM はこのサイトをすでに検索します"
+  },
+  "teachAgain": {
+    "message": "もう一度教える"
+  },
+  "srcLooking": {
+    "message": "サイトを調べています…"
+  },
+  "srcLookingHint": {
+    "message": "検索を一、二語で試しています。まだ何も追加していません。"
+  },
+  "srcFound": {
+    "message": "これが見つかりました。合っていますか？"
+  },
+  "srcSends": {
+    "message": "「見つける」で検索した言葉はこのサイトにも送られます: $value1$",
+    "placeholders": {
+      "value1": {
+        "content": "$1"
+      }
+    }
+  },
+  "srcLocal": {
+    "message": "このページの一覧だけです。検索した言葉はこのコンピューターの外に出ません。"
+  },
+  "srcNoFiles": {
+    "message": "確認したページにファイルはありませんでした。結果はサイトで開けます。"
+  },
+  "srcReplaces": {
+    "message": "前に教えた内容と置き換わります。"
+  },
+  "srcAdd": {
+    "message": "追加"
+  },
+  "srcReplace": {
+    "message": "置き換える"
+  },
+  "srcWrong": {
+    "message": "違います、教えます"
+  },
+  "srcNoSearch": {
+    "message": "サイトの検索が見つかりませんでした"
+  },
+  "srcNoSearchHint": {
+    "message": "サイトで何か検索してから、ADM のボタンをもう一度押してください。"
+  },
+  "srcPageOnly": {
+    "message": "このページだけ追加"
+  },
+  "srcNoList": {
+    "message": "検索結果が見つかりませんでした"
+  },
+  "srcNoListHint": {
+    "message": "結果のタイトルを一つクリックして教えてください。"
+  },
+  "srcShow": {
+    "message": "教える"
+  },
+  "srcClosed": {
+    "message": "このサイトはプログラムからのアクセスを受け付けません"
+  },
+  "srcDrawn": {
+    "message": "この結果はブラウザーでしか表示できません"
+  },
+  "srcInBrowser": {
+    "message": "追加すると、「見つける」からブラウザーで検索を開きます。"
+  },
+  "srcTeach": {
+    "message": "結果のタイトルをクリックしてください"
+  },
+  "srcTeachHint": {
+    "message": "クリックしても開きません。Esc で中止します。"
+  },
+  "srcNotLink": {
+    "message": "リンクではありません。結果のタイトルをクリックしてください"
+  },
+  "srcNotSearch": {
+    "message": "検索ページではありません"
+  },
+  "srcAdded": {
+    "message": "ソースに追加しました"
+  },
+  "srcAddedHint": {
+    "message": "ADM の「見つける」で検索できます。"
+  },
+  "srcBusy": {
+    "message": "サイトが混み合っています"
+  },
+  "srcLater": {
+    "message": "しばらくしてからもう一度お試しください。"
+  },
+  "srcSilent": {
+    "message": "サイトから応答がありませんでした"
+  },
+  "srcFailed": {
+    "message": "ADM は実行できませんでした"
+  },
+  "srcAgainPlease": {
+    "message": "ADM のボタンをもう一度押してください"
   }
 }

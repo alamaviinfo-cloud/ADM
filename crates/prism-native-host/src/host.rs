@@ -23,6 +23,8 @@ pub fn timeout_for(msg_type: &str) -> Duration {
     match msg_type {
         // yt-dlp format resolution can take a while on slow sites.
         "probeVideo" => Duration::from_secs(90),
+        // A site is asked several times, one page after the other.
+        "sourceLook" | "sourceTeach" => Duration::from_secs(90),
         _ => Duration::from_secs(20),
     }
 }
@@ -98,7 +100,7 @@ pub fn run(caller: Option<String>) -> i32 {
         .unwrap_or_default();
     if !crate::caller_allowed(caller.as_deref(), &extra) {
         log_info!(
-            "caller {} is not Prism's extension; exiting",
+            "caller {} is not ADM's extension; exiting",
             caller.as_deref().unwrap_or("-")
         );
         return 1;

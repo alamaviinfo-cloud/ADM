@@ -8,13 +8,13 @@
 //! Where things go:
 //!
 //! * **Windows** — two manifest files in `<data dir>/native-messaging/`
-//!   (`dev.prism.host.chromium.json` with `allowed_origins`,
-//!   `dev.prism.host.firefox.json` with `allowed_extensions`), and per-user
-//!   registry keys `HKCU\Software\<vendor>\NativeMessagingHosts\dev.prism.host`
+//!   (`org.adm.host.chromium.json` with `allowed_origins`,
+//!   `org.adm.host.firefox.json` with `allowed_extensions`), and per-user
+//!   registry keys `HKCU\Software\<vendor>\NativeMessagingHosts\org.adm.host`
 //!   whose default value is the manifest path:
 //!   Chrome/Brave/Vivaldi/Opera → `Google\Chrome`, Chromium and Chrome for Testing →
 //!   `Chromium`, Edge → `Microsoft\Edge`, Firefox → `Mozilla`.
-//! * **Linux** — `dev.prism.host.json` in each browser's `NativeMessagingHosts`
+//! * **Linux** — `org.adm.host.json` in each browser's `NativeMessagingHosts`
 //!   dir under `$XDG_CONFIG_HOME` (default `~/.config`), Firefox in
 //!   `~/.mozilla/native-messaging-hosts`, Waterfox in `~/.waterfox/native-messaging-hosts`
 //!   (and Firefox's). Flatpak browsers are detected and
@@ -168,7 +168,7 @@ pub struct Locations {
 pub struct RegisterOptions {
     /// Browsers to register; empty = all supported (see [`Browser::ALL`]).
     pub browsers: Vec<Browser>,
-    /// Absolute path of the `prism-native-host` executable the manifest points to.
+    /// Absolute path of the `adm-native-host` executable the manifest points to.
     pub host_path: PathBuf,
     /// Chromium extension IDs allowed to connect (default: [`CHROME_EXTENSION_ID`]).
     pub chrome_extension_ids: Vec<String>,
@@ -200,7 +200,7 @@ pub struct BrowserStatus {
     pub installed: bool,
     /// `false` for setups native messaging can't reach (e.g. Flatpak browsers).
     pub supported: bool,
-    /// A valid `dev.prism.host` manifest is registered for this browser.
+    /// A valid `org.adm.host` manifest is registered for this browser.
     pub registered: bool,
     pub manifest_path: Option<PathBuf>,
     /// The registered manifest's `path` is the host executable we compared against.
@@ -943,9 +943,9 @@ mod tests {
     #[test]
     fn manifests() {
         let host = PathBuf::from(if cfg!(windows) {
-            r"C:\Prism\prism-native-host.exe"
+            r"C:\ADM\adm-native-host.exe"
         } else {
-            "/opt/prism/prism-native-host"
+            "/opt/prism/adm-native-host"
         });
         let m = chromium_manifest(&host, &["abc".into(), "chrome-extension://def".into()]);
         assert_eq!(m["name"], HOST_NAME);
@@ -1124,7 +1124,7 @@ mod tests {
         );
         assert_eq!(wf.allowed, crate::firefox_extension_ids());
         assert!(
-            home.join(".waterfox/native-messaging-hosts/dev.prism.host.json")
+            home.join(".waterfox/native-messaging-hosts/org.adm.host.json")
                 .exists()
         );
         assert_eq!("waterfox".parse::<Browser>().unwrap(), Browser::Waterfox);
@@ -1132,7 +1132,7 @@ mod tests {
         unregister(&[Browser::Waterfox], &loc).unwrap();
         assert!(
             !home
-                .join(".waterfox/native-messaging-hosts/dev.prism.host.json")
+                .join(".waterfox/native-messaging-hosts/org.adm.host.json")
                 .exists()
         );
         assert!(status(&[Browser::Firefox], &host, &loc)[0].registered);

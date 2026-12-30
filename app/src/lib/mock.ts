@@ -1,6 +1,7 @@
 // In-memory demo backend used when the UI runs outside Tauri (browser dev server,
 // design review, marketing screenshots). It simulates downloads with live progress.
 
+import type { AddonInfo, AddonItem, AddonPart, Follow, HubFound, HubLicense, HubSource, HubTopic, PageState, PhoneSetup, PhoneState, PlayerInfo } from "./api";
 import type { MediaFile, MediaJob, MediaRequest, MediaTarget, ShrinkPlan } from "./media";
 import type {
   BatchInfo,
@@ -166,8 +167,8 @@ function demoParam(name: string): string | null {
 }
 
 const settings: Settings = {
-  general: { launchAtStartup: true, startMinimized: false, closeToTray: true, hideTrayIcon: false, showCaptureDialog: true, skipDialogForCategorized: false, showProgressWindow: false, progressWindowInBackgroundOnly: false, showCompletionDialog: true, completionWindowInBackgroundOnly: false, notifications: true, confirmDelete: true, useTrash: true, checkUpdates: true, language: "", removeDeletedFiles: false, hideDockIcon: false },
-  appearance: { theme: (demoParam("theme") as "dark" | "light" | null) ?? "system", accent: "prism", density: demoParam("density") === "compact" ? "compact" : "comfortable", motion: "system", reduceTransparency: false, windowMaterial: false, lightweight: demoParam("lightweight") === "1", visibleColumns: ["name", "size", "status", "progress", "speed", "eta", "added"], compactView: demoParam("compact") === "1", showCategories: true },
+  general: { launchAtStartup: true, startMinimized: false, closeToTray: true, hideTrayIcon: false, showCaptureDialog: true, skipDialogForCategorized: false, showProgressWindow: false, progressWindowInBackgroundOnly: false, showCompletionDialog: true, completionWindowInBackgroundOnly: false, notifications: true, confirmDelete: true, useTrash: true, checkUpdates: true, language: "", removeDeletedFiles: false, hideDockIcon: false, dragWheel: true, floatingDrop: false },
+  appearance: { theme: (demoParam("theme") as "dark" | "light" | null) ?? "light", accent: "blue", density: demoParam("density") === "compact" ? "compact" : "comfortable", motion: "system", reduceTransparency: false, windowMaterial: false, lightweight: demoParam("lightweight") === "1", visibleColumns: ["name", "size", "status", "progress", "speed", "eta", "added"], compactView: demoParam("compact") === "1", showCategories: true },
   downloads: { defaultDir: "C:\\Users\\you\\Downloads", useCategoryFolders: true, defaultConnections: 8, maxConnections: 32, conflict: "ask", maxRetries: 20, maxSimultaneous: 0, speedLimit: 5 * MB, speedLimiterEnabled: false, verifyChecksums: true, autoStart: true, useServerTimestamp: false, markOfTheWeb: true, openWhenFinished: false, openTypes: ["pdf"], secondaryAction: { type: "later" } },
   archives: { autoExtract: false, deleteAfter: false, passwords: [] },
   connection: { userAgent: "", connectTimeoutSecs: 15, readTimeoutSecs: 30, httpVersion: "http1", maxConnectionsPerHost: 0 },
@@ -599,6 +600,150 @@ const mediaJobs: MediaJob[] = [
   },
 ];
 
+// "Search inside videos" and the followed channels, made up.
+const spokenFiles = [
+  { id: "s1", path: "/demo/Budget meeting.mp4", title: "Budget meeting", language: "en", duration: 1834, createdAt: Date.now(), missing: false },
+  { id: "s2", path: "/demo/Lecture 4.mp3", title: "Lecture 4: How rivers form", language: "en", duration: 3120, createdAt: Date.now() - 1e7, missing: false },
+];
+const spokenLines: Record<string, { start: number; end: number; text: string }[]> = {
+  s1: ["Hello everybody, thanks for coming.", "Today I want to go through the new budget.", "Last year our costs went up by ten percent.", "Most of that was the office and the lights.", "So the budget for next year has to be smaller.", "The Istanbul office opens in April.", "Any questions before we go on?"].map((text, i) => ({ start: i * 6, end: i * 6 + 5.5, text })),
+  s2: ["Water always looks for the easiest way down.", "A small stream carries sand and stones.", "Over thousands of years it cuts a valley."].map((text, i) => ({ start: i * 7, end: i * 7 + 6, text })),
+};
+// "Discover", as a few archives would answer.
+const hubSources: HubSource[] = [
+  { id: "archive", name: "Internet Archive", home: "https://archive.org", hosts: ["archive.org"], kinds: ["video", "audio", "document"], systems: [], on: true, added: false },
+  { id: "nasa", name: "NASA", home: "https://images.nasa.gov", hosts: ["nasa.gov"], kinds: ["video", "picture", "audio"], systems: [], on: true, added: false },
+  { id: "commons", name: "Wikimedia Commons", home: "https://commons.wikimedia.org", hosts: ["wikimedia.org"], kinds: ["video", "picture", "audio"], systems: [], on: true, added: false },
+  { id: "demo", name: "Film club", home: "https://example.org", hosts: ["example.org"], kinds: ["video"], systems: [], on: false, added: true },
+  { id: "github", name: "GitHub", home: "https://github.com", hosts: ["github.com"], kinds: ["program"], systems: ["mac", "windows", "linux", "android"], on: true, added: false },
+  { id: "homebrew", name: "Homebrew", home: "https://brew.sh", hosts: ["brew.sh"], kinds: ["program"], systems: ["mac"], on: true, added: false },
+  { id: "winget", name: "winget", home: "https://learn.microsoft.com/windows/package-manager/", hosts: ["cdn.winget.microsoft.com"], kinds: ["program"], systems: ["windows"], on: true, added: false },
+];
+const hubRecipes: Record<string, string> = {};
+// Add-ons, as installed ones and as the card of one shows them.
+const addon = (id: string, name: string, author: string, about: string, hosts: string[], more: Partial<AddonInfo> = {}): AddonInfo => ({ id, name, version: "1.2.0", author, home: `https://${hosts[0]}`, license: "MIT", about: { en: about }, hosts, kinds: ["document", "picture"], coded: true, on: true, origin: { from: "file" }, icon: false, screens: [], settings: [], runs: false, trouble: "", update: null, blocked: null, ...more });
+const mapPages: Partial<AddonInfo> = {
+  screens: [{ id: "towns", title: { en: "Towns", tr: "Şehirler" } }, { id: "new", title: { en: "New maps", tr: "Yeni haritalar" } }],
+  settings: [
+    { id: "size", type: "choice", label: { en: "Size of the pictures" }, options: ["Small", "Large"], value: "Large" },
+    { id: "colour", type: "switch", label: { en: "Only maps in colour" }, value: false },
+    { id: "name", type: "text", label: { en: "Your reader’s name" }, value: "" },
+    { id: "key", type: "secret", label: { en: "Key of the library" }, value: true },
+  ],
+};
+/** What the pages of the maps' add-on show. */
+const mapPage = (screen: string, state: PageState): AddonPart[] => {
+  const map = (n: number, title: string, year: string): AddonItem => ({ is: "work", work: { source: "addon:maps", id: String(n), kind: "picture", title, by: "Map room", year, note: "", license: HUB_FREE, thumb: "", page: "", file: "", files: "x", fileName: "" } as unknown as HubFound });
+  const way = (title: string, note: string): AddonItem => ({ is: "way", title, note, thumb: "", state: { town: title } });
+  if (state.words === "broken") throw "addon-failed: x is not a function (main.js:12)";
+  if (state.words === "nothing") return [];
+  if (screen === "new") return [{ type: "text", text: "What the library scanned this month." }, { type: "list", items: [map(1, "Plan of the harbour", "1901"), map(2, "Istanbul and Galata, drawn by a visitor whose name nobody wrote down", "1885"), way("Bursa", "12 maps")] }, { type: "link", text: "The map room", url: "https://maps.example.org/" }];
+  if (state.town) return [{ type: "heading", text: String(state.town) }, { type: "grid", items: [map(3, `${state.town}, the whole town`, "1870"), map(4, "Its walls and gates", "1912"), map(5, "The railway", "1934")] }, { type: "button", label: "More", state: { page: Number(state.page ?? 1) + 1 } }];
+  return [
+    { type: "search", id: "words", label: "Name of a town", state: { page: 1 } },
+    { type: "choice", id: "age", label: "Drawn", options: [{ id: "all", label: "Any time" }, { id: "old", label: "Before 1900" }, { id: "late", label: "After 1900" }], state: {} },
+    { type: "heading", text: "Towns" },
+    { type: "grid", items: [way("Istanbul", "214 maps"), way("Cairo", "80 maps"), way("Kashgar", "31 maps"), way("Samarkand", "27 maps"), way("Bursa", "12 maps")] },
+  ];
+};
+const addons: AddonInfo[] = [
+  addon("letters", "Ayşe’s letters", "Ayşe", "Two thousand letters of the 1960s, scanned and read out.", ["letters.example.org"], { coded: false, origin: { from: "list" }, update: "1.3.0" }),
+  addon("maps", "Old maps", "Map room", "Maps of towns that are free to keep, from the library’s own search.", ["maps.example.org", "pictures.example.net"], { trouble: "addon-failed: cannot read property 'text' of null (main.js:14)", origin: { from: "folder", path: "/Users/demo/old-maps" }, ...mapPages }),
+];
+/** `?player=there|old|wrong|copying|none` (none: a system without one). */
+const playerAs = demoParam("player");
+const player = { supported: playerAs !== "none", installed: playerAs === "there" ? "3.0.24" : playerAs === "old" ? "3.0.21" : null, newest: "3.0.24", bytes: 56_960_605, onDisk: playerAs === "there" || playerAs === "old" ? 93_332_700 : 0, installing: false } as PlayerInfo;
+let playerFilm: string | null = null;
+/** `?community=none` is ADM without a list, `old` one that couldn't be had anew, `blocked` one that was found to be harmful. */
+const communityAs = demoParam("community");
+if (communityAs === "blocked") addons.push(addon("rates", "Exchange rates", "Somebody", "Finds the day’s rates.", ["rates.example.org"], { on: false, origin: { from: "list" }, blocked: { en: "It sent what was typed to another site." } }));
+const community = {
+  there: communityAs !== "none",
+  wrong: communityAs === "old" ? "source-silent" : "",
+  addons: ([
+    ["letters", "Ayşe’s letters", "Ayşe", "Two thousand letters of the 1960s, scanned and read out.", "letters.example.org", ["document", "audio"]],
+    ["songs", "Village songs", "Kerem", "Songs recorded in the villages between 1950 and 1980.", "songs.example.org", ["audio"]],
+    ["theses", "Theses", "Reading room", "Doctoral theses that their universities give away.", "theses.example.edu", ["document"]],
+  ] as const).map(([id, name, author, about, host, kinds]) => ({ id, name, version: "1.3.0", author, home: `https://${host}`, about: { en: about }, hosts: [host], kinds: [...kinds] })),
+};
+const addonsQuiet = new Set<string>();
+let addonOffered: AddonInfo | null = null;
+const addonOffer = (origin: AddonInfo["origin"]) => {
+  const old = addons.find((a) => a.id === "maps");
+  addonOffered = addon("maps", "Old maps", "Map room", "Maps of towns that are free to keep, from the library’s own search.", ["maps.example.org", "pictures.example.net", "files.example.com"], { version: "1.3.0", origin });
+  return { draft: "draft", addon: addonOffered, replaces: old ? { name: old.name, author: old.author, version: old.version, origin: old.origin, samePlace: false, newHosts: addonOffered.hosts.filter((h) => !old.hosts.includes(h)) } : null, lookedAt: false };
+};
+const addonListed = (id: string) => {
+  const a = community.addons.find((x) => x.id === id)!;
+  const old = addons.find((x) => x.id === id);
+  addonOffered = addon(a.id, a.name, a.author, a.about.en, a.hosts, { version: a.version, kinds: a.kinds, origin: { from: "list" } });
+  return { draft: "draft", addon: addonOffered, replaces: old ? { name: old.name, author: old.author, version: old.version, origin: old.origin, samePlace: old.origin.from === "list", newHosts: [] } : null, lookedAt: true };
+};
+const hubFeed = {
+  id: "pod", name: "Night walks", home: "https://pod.example.org", hosts: ["pod.example.org"],
+  search: [{ kinds: { audio: "" }, url: "https://pod.example.org/rss", local: true, list: "entries", item: { title: "{title}", inside: "files", files: "{more}" } }],
+  files: { list: "files", item: { name: "{name}", url: "{url}" } },
+};
+const hubSample = {
+  step: "map", id: "papers-example-org", name: "papers.example.org", home: "https://api.papers.example.org", host: "api.papers.example.org", url: "https://api.papers.example.org/search?q={query}&page={page}",
+  lists: [
+    { path: "results", count: 10, fields: Object.entries({ "bib.title": "How rivers change their beds over a thousand years, and what that means for the towns beside them", "bib.author.0.name": "Ada One", "bib.year": "2019", "bib.journal.title": "River Letters", "bib.link.0.url": "https://papers.example.org/files/1.pdf", "bib.link.0.type": "fulltext", id: "a1b2c3" }).map(([path, example]) => ({ path, example })) },
+    { path: "facets", count: 3, fields: [{ path: "name", example: "Physics" }] },
+  ],
+};
+const hubSum = `sha256:${"ab".repeat(32)}`;
+const hubPrograms: [string, string, string, string, string, string][] = [
+  ["VLC media player", "VideoLAN", "3.0.24", "Multimedia player that plays most files", "GPL-2.0", "https://dl.flathub.org/media/org/videolan/VLC/c1c97dde88a22efc4a61b9737d318570/icons/128x128/org.videolan.VLC.png"],
+  ["OBS Studio", "OBS Project", "33.0.3", "Live streaming and screen recording", "", ""],
+  ["LibreOffice", "The Document Foundation", "26.8.4", "Free office suite, compatible with the files of other office programs", "MPL-2.0", ""],
+];
+const HUB_FREE = { name: "Public domain", url: "https://creativecommons.org/publicdomain/mark/1.0/", commercial: true, changes: true, credit: false };
+const HUB_NC = { name: "CC BY-NC-ND 3.0", url: "https://creativecommons.org/licenses/by-nc-nd/3.0/", commercial: false, changes: false, credit: true };
+const HUB_NASA = { name: "NASA", url: "https://www.nasa.gov/nasa-brand-center/images-and-media/", commercial: null, changes: null, credit: null };
+const hubWorks: Record<string, [string, string, string, string, HubLicense | null][]> = {
+  "addon:maps": [["Istanbul and Galata, drawn by a visitor", "Unknown", "1885", "", HUB_FREE], ["Plan of the harbour", "Map room", "1901", "", HUB_FREE]],
+  archive: [
+    ["Sherlock Jr.", "Buster Keaton", "1924", "SherlockJr.1924", HUB_FREE],
+    ["Nosferatu: a symphony of horror, restored from the best copies that are left", "F. W. Murnau", "1922", "nosferatu", HUB_NC],
+    ["Duck and Cover", "Archer Productions", "1951", "DuckandC1951", HUB_FREE],
+  ],
+  nasa: [["Go Forward to the Moon", "HQ", "2019", "", HUB_NASA], ["Apollo 11 launch", "KSC", "1969", "", HUB_NASA]],
+  commons: [["Istanbul 02", "Mostafameraji", "", "", { name: "CC BY-SA 4.0", url: "https://creativecommons.org/licenses/by-sa/4.0", commercial: true, changes: true, credit: true }], ["Old ferry", "", "", "", null]],
+};
+// "From your phone": the code of a made-up key, as the app draws it.
+const phone: PhoneState = {
+  enabled: false,
+  ready: true,
+  online: true,
+  relay: "",
+  page: "",
+  links: [
+    { id: "p1", url: "https://www.youtube.com/watch?v=aqz-KE-bpKQ", as: "auto", title: "Big Buck Bunny 60fps 4K.mp4", at: Date.now() - 4e5, state: "done", downloads: [] },
+    { id: "p2", url: "https://example.com/lecture-notes.pdf", as: "auto", title: "lecture-notes.pdf", at: Date.now() - 6e4, state: "received", downloads: [] },
+    { id: "p3", url: "https://example.org/gone.zip", as: "auto", at: Date.now() - 9e6, state: "failed", error: "HTTP 404", downloads: [] },
+  ],
+};
+function phoneQr(): NonNullable<PhoneState["qr"]> {
+  const size = 45;
+  let path = "";
+  const corner = (x: number, y: number) => (x < 8 && y < 8) || (x > size - 9 && y < 8) || (x < 8 && y > size - 9);
+  for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) if (!corner(x, y) && (x * 7 + y * 13 + x * y) % 5 < 2) path += `M${x} ${y}h1v1h-1z`;
+  for (const [x, y] of [[0, 0], [size - 7, 0], [0, size - 7]]) path += `M${x} ${y}h7v1h-7zM${x} ${y + 6}h7v1h-7zM${x} ${y}h1v7h-1zM${x + 6} ${y}h1v7h-1zM${x + 2} ${y + 2}h3v3h-3z`;
+  return { size, path };
+}
+const phoneNow = (): PhoneState => ({ ...phone, links: [...phone.links], ...(phone.enabled ? { link: "https://example.com/phone/#k=demo", qr: phoneQr() } : {}) });
+
+const topicWork = (title: string, by: string, size: number): HubFound => ({ source: "archive", kind: "document", title, by, year: "2026", license: null, thumb: "", page: "https://example.org/w", file: "https://example.org/w.pdf", files: "", fileName: "", size });
+const hubTopics: HubTopic[] = [
+  { id: "t1", words: "Van Gogh", kind: "document", commercial: false, perDay: 3, maxBytes: 2 * 1024 ** 3, paused: false, looking: false, checkedAt: Date.now() - 42 * 60000, taken: 4, lastTitle: "Letters from Arles, a new reading", waiting: [{ key: "1", why: "size", found: topicWork("All paintings of the Paris years, scanned", "Museum library", 6.2e9) }, { key: "2", why: "count", found: topicWork("Colour and light in the late work", "Ada One", 14e6) }], sources: [{ id: "archive", name: "Internet Archive", state: "on" }, { id: "addon:maps", name: "Old maps", state: "blind" }] },
+  { id: "t2", words: "Istanbul", kind: "picture", commercial: true, perDay: 5, maxBytes: 0, paused: true, looking: false, checkedAt: Date.now() - 3e8, taken: 11, lastTitle: "Galata in the snow", waiting: [], sources: [{ id: "commons", name: "Wikimedia Commons", state: "silent" }] },
+];
+const topicsChanged = () => emit({ type: "topicsChanged", payload: structuredClone(hubTopics) });
+let follows: Follow[] = [
+  { id: "f1", url: "https://www.youtube.com/@BlenderOfficial/videos", title: "Blender", thumbnail: THUMBS.demo7, choice: { label: "1080p" }, paused: false, addedAt: Date.now() - 9e8, checkedAt: Date.now() - 1.2e6, lastNewAt: Date.now() - 8e7, taken: 4, lastTitle: "What’s New in Blender 5.3" },
+  { id: "f2", url: "https://www.youtube.com/@NASA/videos", title: "NASA", thumbnail: Object.values(THUMBS)[1], choice: { label: "720p" }, paused: true, addedAt: Date.now() - 9e8, checkedAt: Date.now() - 2.2e7, taken: 0 },
+];
+
 function emitJob(j: MediaJob) {
   emit({ type: "mediaJob", payload: { ...j } });
 }
@@ -771,7 +916,9 @@ const commands: Record<string, (args: Record<string, unknown>) => unknown> = {
     return d.urls.length;
   },
   cancel_batch: () => undefined,
-  get_video: () => demoVideo,
+  // `#/video/pictures` and `#/video/playlist` show the window for those.
+  get_video: ({ id }) =>
+    id === "pictures" ? { ...demoVideo, pageUrl: "https://www.instagram.com/p/demo/" } : id === "playlist" ? { ...demoVideo, pageUrl: "https://www.youtube.com/playlist?list=PLdemo" } : demoVideo,
   open_video_url: ({ url }) => ({ ...demoVideo, pageUrl: String(url) }),
   confirm_video: ({ decision }) => {
     const d = decision as {
@@ -836,6 +983,232 @@ const commands: Record<string, (args: Record<string, unknown>) => unknown> = {
     return (paths as string[]).map(demoMediaFile);
   },
   media_plan: ({ files, targetBytes }) => (files as MediaFile[]).map((f) => demoPlan(f, targetBytes as number)),
+  confirm_pictures: ({ decision }) => (decision as { entries: unknown[] }).entries.length,
+  speech_status: () => ({ ready: true, downloadBytes: 620_000_000 }),
+  speech_jobs: () => [{ path: "/demo/Interview.mp4", title: "Interview with the animators", state: "running", progress: 0.42, error: null }],
+  make_searchable: ({ paths }) => (paths as string[]).length,
+  speech_cancel: () => undefined,
+  unsearched_files: () => ["/demo/a.mp4", "/demo/b.mp4", "/demo/c.mp4"],
+  searchable_files: () => spokenFiles,
+  spoken_lines: ({ id }) => spokenLines[id as string] ?? [],
+  search_spoken: ({ query }) => {
+    const q = String(query).toLowerCase();
+    return spokenFiles.flatMap((f) => (spokenLines[f.id] ?? []).flatMap((l, n) => (l.text.toLowerCase().includes(q) ? [{ ...l, id: f.id, n }] : [])));
+  },
+  forget_transcript: ({ id }) => {
+    const i = spokenFiles.findIndex((f) => f.id === id);
+    if (i >= 0) spokenFiles.splice(i, 1);
+  },
+  save_subtitles: () => "/demo/Budget meeting.srt",
+  save_spoken_clip: () => "/demo/Budget meeting (12s–24s).mp4",
+  spoken_media: () => "",
+  hub_sources: () => [...hubSources, ...addons.filter((a) => a.on).map((a) => ({ id: `addon:${a.id}`, name: a.name, home: a.home, hosts: a.hosts, kinds: a.kinds, systems: [], on: !addonsQuiet.has(a.id), added: false, addon: a.id }))].map((s) => ({ ...s })),
+  player_info: () => ({ ...player }),
+  player_install: async () => {
+    const total = player.bytes;
+    for (let done = 0; done <= total; done += total / 20) {
+      emit({ type: "playerInstall", payload: { step: "downloading", done: Math.round(done), total } });
+      await sleep(120);
+    }
+    if (playerAs === "wrong") throw "player-not-genuine";
+    emit({ type: "playerInstall", payload: { step: "copying", done: total, total } });
+    await sleep(playerAs === "copying" ? 1e9 : 1500);
+    Object.assign(player, { installed: player.newest, onDisk: 93_332_700 });
+    return player.installed;
+  },
+  player_remove: () => void Object.assign(player, { installed: null, onDisk: 0 }),
+  player_offer_waiting: () => {
+    const film = playerFilm;
+    playerFilm = null;
+    return film;
+  },
+  watch: ({ id }) => {
+    if (player.installed) return void window.open("/player.html", "film");
+    playerFilm = String(id);
+    emitApp("player-offer", null);
+    throw "player-missing";
+  },
+  addons: () => structuredClone(addons),
+  addon_link_waiting: () => null,
+  addon_offer_link: async ({ url }) => {
+    await sleep(300);
+    if (String(url).includes("missing")) throw "source-missing";
+    if (!String(url).startsWith("https://")) throw "addon-bad: not an https address";
+    return addonOffer({ from: "link", url: String(url) });
+  },
+  addon_offer_file: () => addonOffer({ from: "file" }),
+  addon_offer_folder: ({ path }) => addonOffer({ from: "folder", path: String(path) }),
+  addon_list: () => structuredClone(community),
+  addon_list_kept: () => ({ ...structuredClone(community), wrong: "" }),
+  addon_offer_listed: ({ id }) => addonListed(String(id)),
+  addon_offer_update: ({ id }) => addonListed(String(id)),
+  addon_look_for_updates: () => undefined,
+  addon_install: () => {
+    const a = addonOffered!;
+    const at = addons.findIndex((x) => x.id === a.id);
+    addons.splice(at < 0 ? addons.length : at, at < 0 ? 0 : 1, a);
+    return a;
+  },
+  addon_set: ({ id, on }) => void (addons.find((a) => a.id === id)!.on = on as boolean),
+  addon_configure: ({ id, values }) => {
+    for (const s of addons.find((a) => a.id === id)!.settings) {
+      const v = (values as Record<string, string | boolean>)[s.id];
+      if (v !== undefined) s.value = s.type === "secret" ? v !== "" : v;
+    }
+  },
+  addon_screen: async ({ screen, state }) => {
+    await sleep(350);
+    return mapPage(String(screen), state as PageState);
+  },
+  addon_remove: ({ id }) => void addons.splice(addons.findIndex((a) => a.id === id), 1),
+  addon_log: () => [
+    { at: Date.now() - 9000, kind: "request", text: "GET https://maps.example.org/ara?q=istanbul 200" },
+    { at: Date.now() - 8000, kind: "log", text: "12 results" },
+    { at: Date.now() - 1000, kind: "error", text: "cannot read property 'text' of null (main.js:14)" },
+  ],
+  addon_pack_folder: () => undefined,
+  addon_pack_source: () => [],
+  hub_search: async ({ source, kind, query, page, system }) => {
+    await sleep(source === "nasa" ? 900 : 300);
+    if (query === "nothing" || page !== 1) return [];
+    if (source === "commons" && query === "busy") throw "source-busy";
+    if (source === "addon:maps" && query === "broken") throw "addon-failed: x is not a function (main.js:12)";
+    if (kind === "program") return hubPrograms.map(([title, by, version, note, license, thumb], n) => ({ source, kind, system, title, by, version, note, year: "", license: license ? { name: license, url: "", commercial: true, changes: true, credit: null } : null, thumb, page: `https://example.org/${source}/${n}`, file: "", files: `${source} ${n}`, fileName: "" }));
+    return (hubWorks[source as string] ?? []).map(([title, by, year, id, license], n) => ({ source, kind, title, by, year, license, thumb: id ? `https://archive.org/services/img/${id}` : "", page: `https://example.org/${source}/${n}`, file: "", files: `https://example.org/${source}/${n}/files`, fileName: "", seconds: 610 * (n + 1) }));
+  },
+  hub_files: async ({ found }) => {
+    await sleep(300);
+    const more = { license: null, by: "", note: "", page: "" };
+    const f = found as { kind: string; system: string };
+    if (f.kind === "program")
+      return {
+        ...more,
+        files: [
+          { name: "vlc-3.0.24-arm64.dmg", url: "https://get.videolan.org/vlc-arm64.dmg", size: 61 * MB, original: false, best: f.system === "mac", checksum: hubSum, system: "mac", arch: "arm64" },
+          { name: "vlc-3.0.24-intel64.dmg", url: "https://get.videolan.org/vlc-intel64.dmg", size: 58 * MB, original: false, best: false, checksum: hubSum, system: "mac", arch: "x64" },
+          { name: "vlc-3.0.24-win64.exe", url: "https://get.videolan.org/vlc-win64.exe", size: 44 * MB, original: false, best: f.system === "windows", checksum: hubSum, system: "windows", arch: "x64" },
+        ],
+      };
+    const files = [
+      { name: "The film.mp4", url: "https://example.org/a.mp4", size: 412 * MB, height: 1080, original: true, best: true },
+      { name: "The film_512kb.mp4", url: "https://example.org/b.mp4", size: 88 * MB, height: 480, original: false, best: false },
+      { name: "The film (a much longer name than fits).ogv", url: "https://example.org/c.ogv", size: 120 * MB, original: false, best: false },
+    ];
+    return { ...more, files };
+  },
+  hub_download: ({ files }) => (files as unknown[]).length,
+  hub_check_source: async ({ input }) => {
+    await sleep(300);
+    const at = String(input);
+    if (at.includes("closed")) throw "source-closed";
+    if (at.includes("site")) {
+      const info = { id: "library-example-org", name: "library.example.org", home: "https://library.example.org", hosts: ["library.example.org"], kinds: ["document"] as HubSource["kinds"], systems: [], on: true, added: true, page: true };
+      const offer = (list: string, examples: string[]) => ({ draft: list, source: info, examples, at: "", files: true, local: false, again: false, recipe: JSON.stringify({ id: info.id, name: info.name, home: info.home, hosts: info.hosts, search: [{ kinds: { document: "" }, url: "https://library.example.org/?s={query}", list: "entries", item: { title: "{title}", page: "{link}", files: "{link}" }, html: { list, title: "a", link: "a" } }], files: { list: "files", item: { name: "{name}", url: "{url}" } } }) });
+      return { step: "lists", offers: [offer("ul > li", ["تارىختىن قىسقىچە بايانلار", "تارىخ سەھنىسىدە", "A short history of maps"]), offer("p > a", ["History (208)", "Novels (92)"])] };
+    }
+    if (at.includes("several")) return { step: "choose", choices: [{ name: "New books", url: "https://books.example.org/new.opds" }, { name: "News", url: "https://books.example.org/rss" }] };
+    if (at.includes("q=") || at.includes("{query}")) return hubSample;
+    if (!at.startsWith("{") && !at.includes(".")) throw "not-a-source: expected value at line 1 column 1";
+    return { step: "ready", source: { ...hubSources[3]!, id: "pod", name: "Night walks", on: true }, recipe: JSON.stringify(hubFeed) };
+  },
+  hub_try_source: async ({ recipe, words }) => {
+    await sleep(400);
+    if (words === "nothing") return { found: [], seen: 0, files: 0, lists: [] };
+    const by = (JSON.parse(recipe as string) as { name: string }).name;
+    return { found: [1, 2, 3].map((n) => ({ source: "x", kind: "document", title: `${words || "Episode"} ${n}`, by, year: "2019", license: null, thumb: "", page: "", file: `https://example.org/files/${n}.pdf`, files: "", fileName: "" })), seen: 3, files: 1, lists: hubSample.lists };
+  },
+  hub_recipe: ({ id }) => hubRecipes[id as string] ?? JSON.stringify({ ...hubFeed, id, name: hubSources.find((s) => s.id === id)!.name }),
+  hub_export_sources: () => undefined,
+  hub_read_sources: () => [{ source: { ...hubSources[3]!, id: "pod", name: "Night walks" }, recipe: JSON.stringify(hubFeed) }],
+  hub_add_source: ({ recipe }) => {
+    const r = JSON.parse(recipe as string) as typeof hubFeed;
+    hubRecipes[r.id] = recipe as string;
+    const old = hubSources.find((s) => s.id === r.id);
+    const now = { name: r.name, home: r.home, hosts: r.hosts, kinds: Object.keys(r.search[0]!.kinds) as HubSource["kinds"], systems: [] };
+    if (old) Object.assign(old, now);
+    else hubSources.push({ id: r.id, ...now, on: true, added: true });
+  },
+  hub_remove_source: ({ id }) => void hubSources.splice(hubSources.findIndex((s) => s.id === id), 1),
+  hub_topics: () => structuredClone(hubTopics),
+  hub_follow_topic: ({ request }) => {
+    const r = request as Pick<HubTopic, "words" | "kind" | "commercial" | "perDay" | "maxBytes">;
+    if (hubTopics.some((x) => x.words === r.words && x.kind === r.kind)) throw "topic-there";
+    const sources = hubSources.filter((s) => s.on && s.kinds.includes(r.kind)).map((s) => ({ id: s.id, name: s.name, state: "on" as const }));
+    hubTopics.push({ ...r, id: `t${Date.now()}`, paused: false, looking: false, checkedAt: Date.now(), taken: 0, waiting: [], sources });
+    topicsChanged();
+    return hubTopics[hubTopics.length - 1];
+  },
+  hub_change_topic: ({ id, change }) => {
+    Object.assign(hubTopics.find((x) => x.id === id)!, change);
+    topicsChanged();
+  },
+  hub_unfollow_topic: ({ id }) => {
+    hubTopics.splice(hubTopics.findIndex((x) => x.id === id), 1);
+    topicsChanged();
+  },
+  hub_check_topic: async ({ id }) => {
+    const x = hubTopics.find((x) => x.id === id)!;
+    x.looking = true;
+    topicsChanged();
+    await sleep(900);
+    Object.assign(x, { looking: false, checkedAt: Date.now() });
+    topicsChanged();
+    return { taken: 0, waiting: 0 };
+  },
+  hub_take_waiting: ({ id, key }) => {
+    const x = hubTopics.find((x) => x.id === id)!;
+    x.waiting = x.waiting.filter((w) => w.key !== key);
+    x.taken++;
+    topicsChanged();
+  },
+  hub_drop_waiting: ({ id, key }) => {
+    const x = hubTopics.find((x) => x.id === id)!;
+    x.waiting = x.waiting.filter((w) => w.key !== key);
+    topicsChanged();
+  },
+  hub_set_source: ({ id, on }) => {
+    const own = hubSources.find((s) => s.id === id);
+    if (own) own.on = on as boolean;
+    else addonsQuiet[on ? "delete" : "add"](String(id).slice(6));
+  },
+  phone: () => phoneNow(),
+  set_phone: ({ setup }) => {
+    const { newCode: _, ...rest } = setup as PhoneSetup;
+    Object.assign(phone, rest);
+    emit({ type: "phoneChanged", payload: phoneNow() });
+    return phoneNow();
+  },
+  clear_phone_links: () => {
+    phone.links = phone.links.filter((l) => l.state === "received");
+    emit({ type: "phoneChanged", payload: phoneNow() });
+  },
+  open_wheel: () => undefined,
+  hide_wheel: () => undefined,
+  freeze_page: async () => {
+    await sleep(900);
+    return items[0];
+  },
+  follows: () => follows.map((f) => ({ ...f })),
+  follow: async ({ request }) => {
+    await sleep(700);
+    const r = request as { url: string; choice: unknown };
+    const f = { id: `f${follows.length + 1}`, url: r.url, title: r.url.split("/@")[1]?.split("/")[0] || "Blender", thumbnail: THUMBS.demo7, choice: r.choice, paused: false, addedAt: Date.now(), checkedAt: Date.now(), taken: 0 };
+    follows.push(f);
+    emit({ type: "followsChanged", payload: follows.map((x) => ({ ...x })) });
+    return f;
+  },
+  unfollow: ({ id }) => {
+    follows = follows.filter((f) => f.id !== id);
+    emit({ type: "followsChanged", payload: follows });
+  },
+  pause_follow: ({ id, paused }) => {
+    follows = follows.map((f) => (f.id === id ? { ...f, paused: Boolean(paused) } : f));
+    emit({ type: "followsChanged", payload: follows });
+  },
+  check_follow: async () => {
+    await sleep(900);
+    return 0;
+  },
   media_jobs: () => mediaJobs.map((j) => ({ ...j })),
   media_clear: () => {
     for (let i = mediaJobs.length - 1; i >= 0; i--) if (["done", "failed", "cancelled"].includes(mediaJobs[i].state)) mediaJobs.splice(i, 1);
@@ -1041,6 +1414,7 @@ const commands: Record<string, (args: Record<string, unknown>) => unknown> = {
     await sleep(500);
     return commands.integration_status({});
   },
+  update_source: () => (demoParam("update") ? "https://example.org/releases" : null),
   check_update: () => (demoParam("update") ? { version: "1.0.3", current: "1.0.2", notes: "Faster, friendlier, fewer bugs.", canInstall: true } : null),
   install_update: async () => {
     for (let i = 1; i <= 20; i++) {
@@ -1054,6 +1428,11 @@ const commands: Record<string, (args: Record<string, unknown>) => unknown> = {
     // Demo: pretend the user installs the extension a few seconds after the page opens.
     if (!mockExtSeen) setTimeout(() => (mockExtSeen = Date.now()), 6000);
   },
+  open_extensions_page: () => {
+    commands.open_browser({});
+    return true;
+  },
+  start_extension_drag: () => undefined,
   open_extension_store: () => {
     // Demo: pretend the user clicks "Add to Chrome" a few seconds after the store page opens.
     mockExtFromStore = true;
@@ -1065,6 +1444,16 @@ const commands: Record<string, (args: Record<string, unknown>) => unknown> = {
   next_schedule_runs: () => [["night", "2026-10-15 02:00"]],
   probe_video: async ({ url }) => {
     await sleep(900);
+    if (String(url).includes("/p/")) {
+      return {
+        kind: "gallery",
+        title: "Spring in the meadow",
+        uploader: "blender.studio",
+        webpageUrl: url,
+        more: false,
+        entries: Array.from({ length: 9 }, (_, i) => ({ url: `https://example.com/${i}.jpg`, fileName: `blender.studio - Spring - 0${i + 1}.jpg`, thumbnail: Object.values(THUMBS)[i % 5], video: i === 3 })),
+      };
+    }
     if (String(url).includes("list=")) {
       return {
         kind: "playlist",
@@ -1130,7 +1519,7 @@ const commands: Record<string, (args: Record<string, unknown>) => unknown> = {
     deno: { tool: "deno", source: "managed", version: "2.9.7", path: "…\tools\deno.exe" },
   }),
   integration_status: () => ({
-    hostPath: "C:\\Program Files\\Prism\\prism-native-host.exe",
+    hostPath: "C:\\Program Files\\Prism\\adm-native-host.exe",
     extensionConnected: mockExtSeen > 0,
     extensionVersion: mockExtSeen > 0 ? (demoParam("oldext") ? "1.0.0" : "1.2.11") : null,
     extensionInstallType: mockExtSeen > 0 ? (demoParam("exttype") ?? (mockExtFromStore ? "normal" : "development")) : null,

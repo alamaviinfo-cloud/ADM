@@ -8,7 +8,7 @@ import { chromium } from 'playwright';
 
 const extDir = fileURLToPath(new URL('../build/chromium', import.meta.url));
 const html = (body) => `<!doctype html><meta name="viewport" content="width=device-width">
-  <style>body { margin: 0; } main { padding: 64px 8px 0; } article { margin-bottom: 52px; }
+  <style>body { margin: 0; } main { padding: 90px 8px 0; } article { margin-bottom: 52px; }
   video { display: block; width: min(360px, 100%); height: 150px; background: #202735; }
   iframe { width: 100%; height: 440px; border: 0; }</style>${body}`;
 
@@ -43,12 +43,12 @@ const site = await listen((path) => {
   }
 });
 const profile = await mkdtemp(join(tmpdir(), 'prism-video-overlay-'));
-const chromePath = process.env.PRISM_E2E_CHROME_PATH;
+const chromePath = process.env.ADM_E2E_CHROME_PATH;
 let context;
 
 const frames = (page) => page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
-const overlay = (scope) => scope.locator('[data-prism-video-button] .wrap.show');
-const menu = (scope) => scope.locator('[data-prism-video-button] .menu.open');
+const overlay = (scope) => scope.locator('[data-adm-video-button] .wrap.show');
+const menu = (scope) => scope.locator('[data-adm-video-button] .menu.open');
 const show = async (scope, id) => {
   await scope.locator(id).hover();
   await overlay(scope).waitFor();
@@ -57,20 +57,22 @@ const show = async (scope, id) => {
 try {
   context = await chromium.launchPersistentContext(profile, {
     ...(chromePath ? { executablePath: chromePath } : { channel: 'chromium' }),
-    headless: process.env.PRISM_E2E_HEADED !== '1',
+    headless: process.env.ADM_E2E_HEADED !== '1',
     viewport: { width: 800, height: 650 },
     args: [`--disable-extensions-except=${extDir}`, `--load-extension=${extDir}`],
   });
   const sw = context.serviceWorkers()[0] ?? await context.waitForEvent('serviceworker', { timeout: 10000 });
+  // No app here to say the language: English, whatever this computer speaks.
+  await sw.evaluate(() => chrome.storage.local.set({ 'prism.state': { language: 'en' } }));
   const page = await context.newPage();
   page.setDefaultTimeout(5000);
   const feed = `${site.origin}/feed`;
   await page.goto(feed);
   await show(page, '#first');
-  await overlay(page).getByRole('button', { name: 'Hide Prism for this video' }).press('Enter');
+  await overlay(page).getByRole('button', { name: 'Hide ADM for this video' }).press('Enter');
   await overlay(page).waitFor({ state: 'hidden' });
   // Hidden, the button leaves the page (#369).
-  await page.waitForFunction(() => !document.querySelector('[data-prism-video-button]'));
+  await page.waitForFunction(() => !document.querySelector('[data-adm-video-button]'));
 
   // Replace the post and change its video URL, as feeds do when quality changes.
   await page.locator('#first').evaluate((video) => {
@@ -143,9 +145,9 @@ try {
   await menu(page).waitFor();
   await menu(page).getByText('No downloadable stream found yet', { exact: false }).waitFor();
   const bounds = await menu(page).boundingBox();
-  assert.ok(bounds.x >= 7 && bounds.x + bounds.width <= 253 && bounds.y >= 7);
+  assert.ok(bounds.x >= 7 && bounds.x + bounds.width <= 253 && bounds.y >= 7, JSON.stringify(bounds));
   assert.ok(bounds.y + bounds.height <= (await overlay(page).boundingBox()).y);
-  await overlay(page).getByRole('button', { name: 'Hide Prism for this video' }).click();
+  await overlay(page).getByRole('button', { name: 'Hide ADM for this video' }).click();
   await overlay(page).waitFor({ state: 'hidden' });
   await page.mouse.move(90, 242);
   await frames(page);
@@ -182,7 +184,7 @@ try {
   await show(page, '#first');
   await overlay(page).getByRole('button', { name: 'Download' }).click();
   await menu(page).getByText('Finding qualities…').waitFor();
-  await overlay(page).getByRole('button', { name: 'Hide Prism for this video' }).click();
+  await overlay(page).getByRole('button', { name: 'Hide ADM for this video' }).click();
   await show(page, '#second');
   await overlay(page).getByRole('button', { name: 'Download' }).click();
   await finishProbe('/posts/second', 'Second post result');
@@ -197,11 +199,11 @@ try {
   // and HDR need the GPU's overlay), and the button exists only while it shows.
   await page.keyboard.press('Escape');
   await page.mouse.move(790, 640);
-  await page.waitForFunction(() => !document.querySelector('[data-prism-video-button]'), null, { timeout: 4000 });
+  await page.waitForFunction(() => !document.querySelector('[data-adm-video-button]'), null, { timeout: 4000 });
   await page.reload();
   await show(page, '#first');
   const styles = await page.evaluate(() => {
-    const root = document.querySelector('[data-prism-video-button]').shadowRoot;
+    const root = document.querySelector('[data-adm-video-button]').shadowRoot;
     return [...root.querySelectorAll('.wrap, .pill, .dismiss, .menu, .prism-mark')].map((el) => {
       const s = getComputedStyle(el);
       return { el: el.className.baseVal ?? el.className, backdrop: s.backdropFilter, filter: s.filter, shadow: s.boxShadow, animation: s.animationIterationCount, bg: s.backgroundColor };
@@ -219,21 +221,21 @@ try {
   await frames(page);
   await frames(page);
   const video = await page.locator('#first').boundingBox();
-  const controls = await page.locator('[data-prism-video-button] .controls').boundingBox();
+  const controls = await page.locator('[data-adm-video-button] .controls').boundingBox();
   assert.ok(Math.abs(controls.x + controls.width - (video.x + video.width - 10)) <= 2, `button ${JSON.stringify(controls)} video ${JSON.stringify(video)}`);
   await page.mouse.move(790, 640);
-  await page.waitForFunction(() => !document.querySelector('[data-prism-video-button]'), null, { timeout: 4000 });
+  await page.waitForFunction(() => !document.querySelector('[data-adm-video-button]'), null, { timeout: 4000 });
   await show(page, '#first');
   console.log('Plain button, out of the page when hidden, follows a resized player (#369)');
 
   // #366 "Let me move the video button": off by default, then a grip, a remembered place per site.
-  const buttonBox = () => page.locator('[data-prism-video-button] .controls').boundingBox();
+  const buttonBox = () => page.locator('[data-adm-video-button] .controls').boundingBox();
   const near = (a, b, what) => assert.ok(Math.abs(a.x - b.x) <= 1.5 && Math.abs(a.y - b.y) <= 1.5, `${what}: ${JSON.stringify(a)} vs ${JSON.stringify(b)}`);
   await page.goto(feed);
   await show(page, '#first');
-  assert.equal(await page.locator('[data-prism-video-button] .grip').isVisible(), false);
+  assert.equal(await page.locator('[data-adm-video-button] .grip').isVisible(), false);
   const usual = await buttonBox();
-  const pillAt = await page.locator('[data-prism-video-button] .pill').boundingBox();
+  const pillAt = await page.locator('[data-adm-video-button] .pill').boundingBox();
   await page.mouse.move(pillAt.x + 12, pillAt.y + 12);
   await page.mouse.down();
   await page.mouse.move(pillAt.x - 140, pillAt.y + 100, { steps: 8 });
@@ -243,8 +245,8 @@ try {
   assert.equal(await menu(page).count(), 0);
 
   await sw.evaluate(() => chrome.storage.local.set({ 'prism.movableButton': true }));
-  await page.locator('[data-prism-video-button] .grip').waitFor();
-  const grip = await page.locator('[data-prism-video-button] .grip').boundingBox();
+  await page.locator('[data-adm-video-button] .grip').waitFor();
+  const grip = await page.locator('[data-adm-video-button] .grip').boundingBox();
   const start = await buttonBox();
   await page.mouse.move(grip.x + grip.width / 2, grip.y + grip.height / 2);
   await page.mouse.down();
@@ -257,7 +259,7 @@ try {
   const stored = await sw.evaluate(async () => (await chrome.storage.local.get('prism.buttonPositions'))['prism.buttonPositions']);
   assert.deepEqual(Object.keys(stored), ['127.0.0.1']);
   // A drag far beyond the video leaves the button on it.
-  const pillNow = await page.locator('[data-prism-video-button] .pill').boundingBox();
+  const pillNow = await page.locator('[data-adm-video-button] .pill').boundingBox();
   await page.mouse.move(pillNow.x + 12, pillNow.y + 12);
   await page.mouse.down();
   await page.mouse.move(pillNow.x + 600, pillNow.y + 500, { steps: 10 });
@@ -277,7 +279,7 @@ try {
   await page.keyboard.press('Escape');
   // Off again: the usual place, the stored one left alone (Options lists it).
   await sw.evaluate(() => chrome.storage.local.set({ 'prism.movableButton': false }));
-  await page.locator('[data-prism-video-button] .grip').waitFor({ state: 'hidden' });
+  await page.locator('[data-adm-video-button] .grip').waitFor({ state: 'hidden' });
   near(await buttonBox(), usual, 'off: the usual place');
   console.log('Movable button: off by default, drag, kept on the video, remembered per site (#366)');
 

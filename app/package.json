@@ -12,7 +12,8 @@
     "tauri": "tauri",
     "build:sidecar": "node ../scripts/build-sidecar.mjs",
     "build:sidecar:debug": "node ../scripts/build-sidecar.mjs --debug",
-    "tauri:build": "npm run build:sidecar && tauri build",
+    "build:player": "node ../scripts/build-player.mjs",
+    "tauri:build": "npm run build:sidecar && npm run build:player && tauri build",
     "tauri:dev": "npm run build:sidecar:debug && tauri dev"
   },
   "dependencies": {

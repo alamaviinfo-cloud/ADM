@@ -186,6 +186,36 @@ pub struct RequestContext {
 pub enum Probe {
     Video(Box<VideoInfo>),
     Playlist(PlaylistInfo),
+    /// A post or page with pictures (see [`crate::gallery`]).
+    Gallery(GalleryInfo),
+}
+
+/// The pictures (and clips) of a post, album, board or profile.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GalleryInfo {
+    pub title: Option<String>,
+    pub uploader: Option<String>,
+    pub webpage_url: String,
+    pub entries: Vec<GalleryEntry>,
+    /// The page has more than were read.
+    #[serde(default)]
+    pub more: bool,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GalleryEntry {
+    /// The file itself, in its largest size.
+    pub url: String,
+    /// Name for the saved file, with its extension.
+    pub file_name: String,
+    /// A small version for the picker.
+    pub thumbnail: Option<String>,
+    #[serde(default)]
+    pub video: bool,
+    pub width: Option<u32>,
+    pub height: Option<u32>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -208,6 +238,9 @@ pub struct PlaylistEntry {
     pub duration: Option<f64>,
     pub thumbnail: Option<String>,
     pub uploader: Option<String>,
+    /// On air now or announced: there's no finished video yet.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub live: bool,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -1045,6 +1078,7 @@ impl RawInfo {
                         .and_then(|t| t.url.clone())
                         .or_else(|| e.thumbnail.clone()),
                     uploader: e.uploader.clone().or_else(|| e.channel.clone()),
+                    live: matches!(e.live_status.as_deref(), Some("is_live" | "is_upcoming")),
                 })
             })
             .collect();

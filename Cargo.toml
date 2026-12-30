@@ -8,6 +8,8 @@ members = [
   "crates/prism-video",
   "crates/prism-torrent",
   "crates/prism-send",
+  "crates/prism-addon-box",
+  "crates/adm-player",
   "app/src-tauri",
 ]
 # Patched third-party crates (see their Cargo.toml), built as dependencies only.
@@ -18,7 +20,7 @@ version = "1.4.4"
 edition = "2024"
 license = "MIT"
 authors = ["Prism contributors"]
-rust-version = "1.88"
+rust-version = "1.90"
 
 [workspace.dependencies]
 tokio = { version = "1.53", features = ["full"] }
@@ -45,6 +47,7 @@ md-5 = "0.11"
 prism-engine = { path = "crates/prism-engine" }
 prism-core = { path = "crates/prism-core" }
 prism-video = { path = "crates/prism-video" }
+prism-addon-box = { path = "crates/prism-addon-box" }
 
 [profile.release]
 lto = "thin"

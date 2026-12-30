@@ -30,6 +30,9 @@ use crate::storage;
 /// Pending buffers are flushed when no new data arrived for this long.
 const IDLE_FLUSH: Duration = Duration::from_millis(200);
 
+/// Written as soon as this much is there, where somebody is reading.
+const WAITED_FOR: usize = 64 * 1024;
+
 enum Msg {
     Chunk {
         worker: WorkerId,
@@ -405,7 +408,12 @@ impl WriterThread {
                     Some(held) => held.merge(permit),
                     None => p.permit = Some(permit),
                 }
-                if p.data.len() >= self.write_buffer {
+                let full = if self.table.is_waited_for(p.offset) {
+                    WAITED_FOR.min(self.write_buffer)
+                } else {
+                    self.write_buffer
+                };
+                if p.data.len() >= full {
                     let p = self.pending.swap_remove(i);
                     self.write(p);
                 }

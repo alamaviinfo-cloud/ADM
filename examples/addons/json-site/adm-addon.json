@@ -1,0 +1,15 @@
+{
+  "id": "cleveland-art",
+  "name": "Cleveland Museum of Art",
+  "version": "1.0.0",
+  "api": 1,
+  "author": "ADM",
+  "home": "https://www.clevelandart.org",
+  "license": "MIT",
+  "about": {
+    "en": "Paintings and objects the museum gave to everybody (CC0), large enough to print.",
+    "tr": "Müzenin herkese bağışladığı (CC0) tablolar ve eserler, baskıya yetecek boyda."
+  },
+  "hosts": ["clevelandart.org"],
+  "source": { "kinds": ["picture"] }
+}

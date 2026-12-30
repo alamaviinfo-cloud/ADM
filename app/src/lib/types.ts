@@ -232,6 +232,9 @@ export interface Settings {
   general: {
     launchAtStartup: boolean;
     startMinimized: boolean;
+    /** macOS: the wheel for files dragged with Shift held. */
+    dragWheel: boolean;
+    floatingDrop: boolean;
     closeToTray: boolean;
     /** No icon in the notification area; starting Prism again brings the window back. */
     hideTrayIcon: boolean;
@@ -436,6 +439,8 @@ export interface Settings {
     numberPlaylistVideos: boolean;
     /** A playlist's videos in a folder named after it (#375). */
     playlistFolder?: boolean;
+    /** Listen to finished videos, so their words can be searched. */
+    autoTranscribe?: boolean;
   };
   /** Models from Hugging Face. */
   huggingFace: {
@@ -562,6 +567,7 @@ export type CoreEvent =
   | { type: "settingsChanged"; payload: Settings }
   | { type: "captureRequested"; payload: CaptureInfo }
   | { type: "captureUpdated"; payload: CaptureInfo }
+  | { type: "playerInstall"; payload: { step: "downloading" | "checking" | "copying" | "done"; done: number; total: number } }
   | { type: "zipProgress"; payload: { captureId: string; index: number; done: number; total: number } }
   | { type: "batchRequested"; payload: BatchInfo }
   | { type: "videoRequested"; payload: VideoCapture }
@@ -576,5 +582,21 @@ export type CoreEvent =
   | { type: "grabber"; payload: { project_id: string; event: GrabberEvent } }
   | { type: "toolsProgress"; payload: { tool: string; downloaded: number; total?: number | null } }
   | { type: "mediaJob"; payload: import("./media").MediaJob }
+  | { type: "speechJob"; payload: SpeechJob }
+  | { type: "phoneChanged"; payload: import("./api").PhoneState }
+  | { type: "followsChanged"; payload: import("./api").Follow[] }
+  | { type: "topicsChanged"; payload: import("./api").HubTopic[] }
+  | { type: "addonLink"; payload: { url: string } }
+  /** Names of add-ons that were switched off because they were found to be harmful. */
+  | { type: "addonsBlocked"; payload: string[] }
   | { type: "showMain" }
   | { type: "exitRequested" };
+
+/** A file being listened to ("Search inside videos"). */
+export interface SpeechJob {
+  path: string;
+  title: string;
+  state: "queued" | "preparing" | "running" | "done" | "failed" | "cancelled";
+  progress: number;
+  error?: string | null;
+}

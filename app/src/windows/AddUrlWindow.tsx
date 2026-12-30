@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { TextField } from "../components/Controls";
-import { LogoMark } from "../components/LogoMark";
+import { AdmMark } from "../components/AdmMark";
 import { WindowFrame } from "../components/WindowFrame";
 import { Icon } from "../design/icons";
 import { api } from "../lib/api";
@@ -16,6 +16,7 @@ export default function AddUrlWindow() {
   const [pass, setPass] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [freezing, setFreezing] = useState(false);
 
   useEffect(() => {
     void readClipboardText().then((text) => {
@@ -45,8 +46,31 @@ export default function AddUrlWindow() {
     }
   };
 
+  // Any web page as one file, kept even when the page is gone.
+  const page = /^https?:\/\/[^/\s]+\.[^/\s]+/i.test(url.trim()) && !model && !torrent;
+  const freeze = async () => {
+    if (!page || busy) return;
+    setFreezing(true);
+    setBusy(true);
+    setError("");
+    try {
+      await api.freezePage(url.trim());
+      await win.close();
+    } catch (e) {
+      const why = e instanceof Error ? e.message : String(e);
+      setError(
+        why === "page-needs-browser"
+          ? t("This page only shows itself in a browser. Open it there and choose “Freeze the page” in the Prism extension.")
+          : t("The page could not be saved"),
+      );
+    } finally {
+      setBusy(false);
+      setFreezing(false);
+    }
+  };
+
   return (
-    <WindowFrame kind="addurl" title={t("Add URL")} icon={<LogoMark size={18} glass="indigo" />} className="addurl">
+    <WindowFrame kind="addurl" title={t("Add URL")} icon={<AdmMark size={18} />} className="addurl">
       <div className="wbody">
         <div className="field">
           <span className="field__label">{t("Address")}</span>
@@ -79,12 +103,17 @@ export default function AddUrlWindow() {
         )}
       </div>
       <footer className="dialog__footer">
+        {page && (
+          <button type="button" className="btn btn--ghost" disabled={busy} data-tip={t("One file with everything on the page. It opens without the internet, even when the page is gone.")} onClick={freeze}>
+            <Icon name="snow" size={14} /> {freezing ? t("Taking the page…") : t("Freeze the page")}
+          </button>
+        )}
         <span className="spacer" />
         <button type="button" className="btn btn--ghost" onClick={() => void win.close()}>
           {t("Cancel")}
         </button>
         <button type="button" className="btn btn--primary" disabled={!valid || busy} onClick={submit}>
-          {busy ? t("Checking…") : t("Continue")}
+          {busy && !freezing ? t("Checking…") : t("Continue")}
         </button>
       </footer>
     </WindowFrame>

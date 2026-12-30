@@ -8,6 +8,7 @@
 // Plural entries are picked with Intl.PluralRules by the `count` variable; `en.json` holds the
 // English plural forms. `i18n.test.ts` checks that every catalog covers every key the code uses.
 
+import { branded } from "./brand";
 import { createElement, Fragment, type ReactNode } from "react";
 import type { Calendar } from "./types";
 import ar from "../locales/ar.json";
@@ -128,6 +129,10 @@ export function getLocale(): string {
 type Vars = Record<string, string | number>;
 
 function lookup(key: string, vars?: Vars): string {
+  return branded(entryText(key, vars));
+}
+
+function entryText(key: string, vars?: Vars): string {
   const entry = CATALOGS[current][key] ?? CATALOGS.en[key] ?? key;
   if (typeof entry === "string") return entry;
   const n = Number(vars?.count ?? 0);

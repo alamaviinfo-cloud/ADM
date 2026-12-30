@@ -1,6 +1,6 @@
 import { AnimatePresence, motion } from "motion/react";
 import { useState } from "react";
-import { BrandTile } from "../components/LogoMark";
+import { AdmMark } from "../components/AdmMark";
 import { Modal } from "../components/Modal";
 import { Icon } from "../design/icons";
 import { patchSettings } from "../lib/actions";
@@ -65,7 +65,7 @@ export function Onboarding() {
 function Welcome() {
   return (
     <div className="onboard__hero">
-      <BrandTile size={84} />
+      <AdmMark size={84} />
       <h1>
         {t("One beam.")} <span className="prism-text">{t("Many rays.")}</span>
       </h1>

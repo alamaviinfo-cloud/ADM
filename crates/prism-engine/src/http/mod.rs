@@ -184,6 +184,7 @@ impl Sources {
 pub(crate) struct Validators {
     pub total: Option<u64>,
     pub etag: Option<String>,
+    pub last_modified: Option<String>,
     /// Byte ranges work (multi-connection mode).
     pub ranged: bool,
     /// The storage service's hash of the whole file ([`whole_file_md5`]).

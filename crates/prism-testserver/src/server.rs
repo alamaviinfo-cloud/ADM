@@ -260,6 +260,7 @@ pub(crate) async fn run(listener: TcpListener, state: Arc<State>, shutdown: Arc<
                 .serve_connection(TokioIo::new(stream), svc)
                 .await;
             counters.open.store(false, Ordering::Relaxed);
+            tokio::time::sleep(st.config.releases_after).await;
             st.active.fetch_sub(1, Ordering::SeqCst);
         });
     }
@@ -275,6 +276,7 @@ async fn refuse(stream: TcpStream, mode: LimitMode) {
         }
         LimitMode::Status503 => StatusCode::SERVICE_UNAVAILABLE,
         LimitMode::Status429 => StatusCode::TOO_MANY_REQUESTS,
+        LimitMode::Status403 => StatusCode::FORBIDDEN,
     };
     let svc = service_fn(move |_req: Request<Incoming>| async move {
         let mut r = Response::new(full(Bytes::from_static(b"too many connections")));

@@ -1,8 +1,11 @@
+// @ts-expect-error a file's text, by Vite's `?raw`
+import optionsPage from '../src/options/options.html?raw';
 import { afterEach, describe, expect, it } from 'vitest';
 import en from '../static/_locales/en/messages.json';
 import fa from '../static/_locales/fa/messages.json';
 import ja from '../static/_locales/ja/messages.json';
-import { getLanguage, isRtl, resolveLanguage, setLanguage, t } from '../src/shared/i18n';
+import tr from '../static/_locales/tr/messages.json';
+import { getLanguage, isRtl, percent, resolveLanguage, setLanguage, t } from '../src/shared/i18n';
 import { normalizeState } from '../src/shared/settings';
 
 const placeholders = (message: string) => [...message.matchAll(/\$(\w+)\$/g)].map((m) => m[1]).sort();
@@ -15,6 +18,7 @@ describe('extension translations', () => {
   for (const [code, catalog] of [
     ['ja', ja],
     ['fa', fa],
+    ['tr', tr],
   ] as const) {
     it(`keeps every key and placeholder in the ${code} catalog`, () => {
       expect(Object.keys(catalog).sort()).toEqual(Object.keys(en).sort());
@@ -25,17 +29,30 @@ describe('extension translations', () => {
     });
   }
 
+  it('knows every text the options page asks for', () => {
+    const keys = [...(optionsPage as string).matchAll(/data-i18n="([^"]+)"/g)].map((m) => m[1]!);
+    expect(keys.length).toBeGreaterThan(20);
+    expect(keys.filter((k) => !(k in en))).toEqual([]);
+  });
+
   it('substitutes values in English and Persian catalogs', () => {
     setLanguage('en');
-    expect(t('sentMany', '3')).toBe('Sent 3 items to Prism');
+    expect(t('sentMany', '3')).toBe('Sent 3 items to ADM');
     expect(t('captureMimeTypesHint', ['/', '-', '*'])).toBe('One per line. Entries ending in /, - or * are prefixes.');
 
     setLanguage('fa');
     expect(getLanguage()).toBe('fa');
     expect(isRtl()).toBe(true);
     expect(t('connected')).toBe('متصل');
-    expect(t('sentMany', '3')).toBe('3 مورد به Prism ارسال شد');
+    expect(t('sentMany', '3')).toBe('3 مورد به ADM ارسال شد');
     expect(t('captureMimeTypesHint', ['/', '-', '*'])).toBe('هر مورد در یک خط. موارد پایان‌یافته با /، - یا * پیشوند هستند.');
+  });
+
+  it('writes percentages the way each language does', () => {
+    setLanguage('en');
+    expect(percent(34.9)).toBe('34%');
+    setLanguage('tr');
+    expect(percent(34.9)).toBe('%34');
   });
 
   it('follows the app language setting, falling back to browser or English', () => {

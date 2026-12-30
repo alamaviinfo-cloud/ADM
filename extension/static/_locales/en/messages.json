@@ -1,12 +1,12 @@
 {
   "extensionName": {
-    "message": "Prism Download Manager"
+    "message": "ADM Download Manager"
   },
   "extensionDescription": {
-    "message": "Hand downloads, videos and links to the Prism download manager."
+    "message": "Hand downloads, videos and links to the ADM download manager."
   },
   "extensionOptions": {
-    "message": "Prism — Extension options"
+    "message": "ADM — Extension options"
   },
   "downloadManager": {
     "message": "Download manager"
@@ -24,13 +24,13 @@
     "message": "Browser integration isn’t installed"
   },
   "prismUnreachable": {
-    "message": "Prism isn’t reachable"
+    "message": "ADM isn’t reachable"
   },
   "repairHint": {
-    "message": "Fix: open Prism › Settings › Browser integration and click Repair."
+    "message": "Fix: open ADM › Settings › Browser integration and click Repair."
   },
   "startOrRepairHint": {
-    "message": "Start Prism, or open Prism › Settings › Browser integration › Repair. Downloads stay in the browser meanwhile."
+    "message": "Start ADM, or open ADM › Settings › Browser integration › Repair. Downloads stay in the browser meanwhile."
   },
   "details": {
     "message": "Details: $value1$",
@@ -41,7 +41,7 @@
     }
   },
   "startPrism": {
-    "message": "Start Prism"
+    "message": "Start ADM"
   },
   "retry": {
     "message": "Retry"
@@ -56,7 +56,7 @@
     "message": "Paused — the browser downloads files itself"
   },
   "matchingOpenInPrism": {
-    "message": "Matching files open in Prism"
+    "message": "Matching files open in ADM"
   },
   "pauseCapture": {
     "message": "Pause capture"
@@ -83,19 +83,19 @@
     "message": "All videos"
   },
   "openPrism": {
-    "message": "Open Prism"
+    "message": "Open ADM"
   },
   "options": {
     "message": "Options"
   },
   "sentToPrism": {
-    "message": "Sent to Prism"
+    "message": "Sent to ADM"
   },
   "sentOne": {
-    "message": "Sent 1 item to Prism"
+    "message": "Sent 1 item to ADM"
   },
   "sentMany": {
-    "message": "Sent $value1$ items to Prism",
+    "message": "Sent $value1$ items to ADM",
     "placeholders": {
       "value1": {
         "content": "$1"
@@ -109,37 +109,37 @@
     "message": "Something went wrong"
   },
   "extensionRestarting": {
-    "message": "Prism extension is restarting — try again"
+    "message": "ADM extension is restarting — try again"
   },
   "browserIntegration": {
-    "message": "Prism browser integration"
+    "message": "ADM browser integration"
   },
   "settingsFollowApp": {
-    "message": "Settings follow the Prism app."
+    "message": "Settings follow the ADM app."
   },
   "syncFromPrism": {
-    "message": "Sync from Prism"
+    "message": "Sync from ADM"
   },
   "captureHint": {
-    "message": "Hand matching browser downloads to Prism."
+    "message": "Hand matching browser downloads to ADM."
   },
   "showVideoButton": {
-    "message": "Show “Download” button on videos"
+    "message": "Show the drop on videos"
   },
   "showVideoButtonHint": {
-    "message": "A floating button appears when you hover a video."
+    "message": "It appears when you point at a video."
   },
   "smallButton": {
-    "message": "Small button"
+    "message": "Small drop"
   },
   "smallButtonHint": {
-    "message": "Just a round Prism icon, to cover less of the video."
+    "message": "Covers less of the video."
   },
   "movableButton": {
-    "message": "Let me move the video button"
+    "message": "Let me move the drop"
   },
   "movableButtonHint": {
-    "message": "Drag the button to where it doesn't cover the player's own controls. Prism remembers the place for each site."
+    "message": "Drag the button to where it doesn't cover the player's own controls. ADM remembers the place for each site."
   },
   "savedPositions": {
     "message": "Saved button places"
@@ -163,7 +163,7 @@
     "message": "Capture only with the key"
   },
   "holdToCaptureHint": {
-    "message": "The browser downloads as usual; hold the key while clicking a link to send it to Prism. Needs a key other than None chosen above."
+    "message": "The browser downloads as usual; hold the key while clicking a link to send it to ADM. Needs a key other than None chosen above."
   },
   "none": {
     "message": "None"
@@ -220,7 +220,7 @@
     }
   },
   "videoSites": {
-    "message": "Sites resolved by Prism (quality picker)"
+    "message": "Sites resolved by ADM (quality picker)"
   },
   "videoSitesHint": {
     "message": "On these sites the video button asks the app for available formats."
@@ -232,7 +232,7 @@
     "message": "Save"
   },
   "localOverridesApp": {
-    "message": "Settings follow the Prism app$value1$. Saving here overrides them locally.",
+    "message": "Settings follow the ADM app$value1$. Saving here overrides them locally.",
     "placeholders": {
       "value1": {
         "content": "$1"
@@ -240,7 +240,7 @@
     }
   },
   "usingLocalSettings": {
-    "message": "Using local settings. “Sync from Prism” goes back to the app’s settings."
+    "message": "Using local settings. “Sync from ADM” goes back to the app’s settings."
   },
   "saved": {
     "message": "Saved."
@@ -252,13 +252,13 @@
     "message": "Defaults restored — click Save to keep them."
   },
   "askingPrism": {
-    "message": "Asking Prism…"
+    "message": "Asking ADM…"
   },
   "settingsSynced": {
-    "message": "Settings synced from Prism."
+    "message": "Settings synced from ADM."
   },
   "syncFailed": {
-    "message": "Couldn’t reach Prism: $value1$. Is the app running?",
+    "message": "Couldn’t reach ADM: $value1$. Is the app running?",
     "placeholders": {
       "value1": {
         "content": "$1"
@@ -269,28 +269,28 @@
     "message": "no answer"
   },
   "downloadWithPrism": {
-    "message": "Download with Prism"
+    "message": "Download with ADM"
   },
   "downloadSelectionWithPrism": {
-    "message": "Download selection links with Prism"
+    "message": "Download selection links with ADM"
   },
   "downloadAllLinksWithPrism": {
-    "message": "Download all links with Prism"
+    "message": "Download all links with ADM"
   },
   "downloadAllImagesWithPrism": {
-    "message": "Download all images with Prism"
+    "message": "Download all images with ADM"
   },
   "downloadAllVideosWithPrism": {
-    "message": "Download all videos with Prism"
+    "message": "Download all videos with ADM"
   },
   "downloadThisVideo": {
-    "message": "Download this video with Prism"
+    "message": "Download this video with ADM"
   },
   "hidePrismForVideo": {
-    "message": "Hide Prism for this video"
+    "message": "Hide ADM for this video"
   },
   "hidePrismUntilReload": {
-    "message": "Hide Prism for this video until the page is reloaded"
+    "message": "Hide ADM for this video until the page is reloaded"
   },
   "findingQualities": {
     "message": "Finding qualities…"
@@ -305,7 +305,7 @@
     "message": "Detected"
   },
   "overlayRestarting": {
-    "message": "Prism extension is restarting — try again in a moment."
+    "message": "ADM extension is restarting — try again in a moment."
   },
   "thisVideo": {
     "message": "This video"
@@ -335,13 +335,13 @@
     "message": "Sending…"
   },
   "prismUnavailable": {
-    "message": "Prism unavailable"
+    "message": "ADM unavailable"
   },
   "failed": {
     "message": "Failed"
   },
   "couldNotReachPrism": {
-    "message": "Could not reach Prism"
+    "message": "Could not reach ADM"
   },
   "badgeUnreachable": {
     "message": "not reachable"
@@ -358,31 +358,31 @@
     }
   },
   "videoIntegrationMissing": {
-    "message": "Browser integration is not installed — open Prism › Settings › Browser integration."
+    "message": "Browser integration is not installed — open ADM › Settings › Browser integration."
   },
   "videoPrismNotRunning": {
-    "message": "Prism isn't running — showing streams found on this page."
+    "message": "ADM isn't running — showing streams found on this page."
   },
   "videoProbeTimeout": {
-    "message": "Prism took too long to read this page — showing streams found on this page."
+    "message": "ADM took too long to read this page — showing streams found on this page."
   },
   "videoCookiesFailed": {
-    "message": "Prism couldn't read your browser's cookies (Settings › Video & streams › Cookies from browser) — showing streams found on this page."
+    "message": "ADM couldn't read your browser's cookies (Settings › Video & streams › Cookies from browser) — showing streams found on this page."
   },
   "videoLoginRequired": {
     "message": "This video needs you to be signed in: sign in to the site in this browser and try again."
   },
   "videoFormatsFailed": {
-    "message": "Prism couldn't get this video's formats — showing streams found on this page (some may be video or audio only)."
+    "message": "ADM couldn't get this video's formats — showing streams found on this page (some may be video or audio only)."
   },
   "videoSiteExcluded": {
-    "message": "Prism is off on this site (Never capture on these sites)."
+    "message": "ADM is off on this site (Never capture on these sites)."
   },
   "videoNoFormats": {
-    "message": "Prism found no downloadable formats on this page."
+    "message": "ADM found no downloadable formats on this page."
   },
   "videoDeclined": {
-    "message": "Prism declined the video"
+    "message": "ADM declined the video"
   },
   "mediaGone": {
     "message": "media item is gone (page navigated?)"
@@ -395,5 +395,426 @@
   },
   "quality": {
     "message": "Quality"
+  },
+  "withSubtitles": {
+    "message": "With subtitles"
+  },
+  "takePart": {
+    "message": "Take a part"
+  },
+  "allQualities": {
+    "message": "All qualities"
+  },
+  "showInFolder": {
+    "message": "Show in folder"
+  },
+  "haveAlready": {
+    "message": "You already have this"
+  },
+  "pause": {
+    "message": "Pause"
+  },
+  "resume": {
+    "message": "Resume"
+  },
+  "partStart": {
+    "message": "Start"
+  },
+  "partEnd": {
+    "message": "End"
+  },
+  "partNow": {
+    "message": "Now playing"
+  },
+  "partGet": {
+    "message": "Get this part · $value1$",
+    "placeholders": {
+      "value1": {
+        "content": "$1"
+      }
+    }
+  },
+  "partNotReady": {
+    "message": "Play the video for a moment, then choose the part."
+  },
+  "back": {
+    "message": "Back"
+  },
+  "foundMany": {
+    "message": "$value1$ things on this page",
+    "placeholders": {
+      "value1": {
+        "content": "$1"
+      }
+    }
+  },
+  "foundOne": {
+    "message": "1 thing on this page"
+  },
+  "foundNone": {
+    "message": "Nothing here yet"
+  },
+  "siteOff": {
+    "message": "Off on this site"
+  },
+  "siteSwitch": {
+    "message": "Use ADM on this site"
+  },
+  "siteOffHint": {
+    "message": "Turn it on above to see what this page has."
+  },
+  "all": {
+    "message": "All"
+  },
+  "images": {
+    "message": "Images"
+  },
+  "pickHint": {
+    "message": "Click what you want"
+  },
+  "getOne": {
+    "message": "Download it"
+  },
+  "getMany": {
+    "message": "Download these $value1$",
+    "placeholders": {
+      "value1": {
+        "content": "$1"
+      }
+    }
+  },
+  "pickAll": {
+    "message": "Pick all"
+  },
+  "pickNone": {
+    "message": "Clear picks"
+  },
+  "lasso": {
+    "message": "Lasso"
+  },
+  "lassoHint": {
+    "message": "Draw around the pictures you want"
+  },
+  "lassoHintMore": {
+    "message": "Scroll and draw again to add more"
+  },
+  "lassoOne": {
+    "message": "1 picture picked"
+  },
+  "lassoMany": {
+    "message": "$value1$ pictures picked",
+    "placeholders": {
+      "value1": {
+        "content": "$1"
+      }
+    }
+  },
+  "lassoEmpty": {
+    "message": "No pictures there. Draw again."
+  },
+  "largestVersions": {
+    "message": "Their largest versions"
+  },
+  "asZip": {
+    "message": "As a ZIP"
+  },
+  "cancel": {
+    "message": "Cancel"
+  },
+  "cannotHere": {
+    "message": "The browser doesn’t allow this on this page"
+  },
+  "tonight": {
+    "message": "Tonight"
+  },
+  "tonightHint": {
+    "message": "Starts at 01:00 while the computer is on"
+  },
+  "tonightOk": {
+    "message": "Will download tonight"
+  },
+  "links": {
+    "message": "Links"
+  },
+  "runningNow": {
+    "message": "Downloading now"
+  },
+  "waiting": {
+    "message": "Waiting"
+  },
+  "paused": {
+    "message": "Paused"
+  },
+  "preparing": {
+    "message": "Preparing"
+  },
+  "timeLeft": {
+    "message": "$value1$ left",
+    "placeholders": {
+      "value1": {
+        "content": "$1"
+      }
+    }
+  },
+  "moreInApp": {
+    "message": "$value1$ more in ADM",
+    "placeholders": {
+      "value1": {
+        "content": "$1"
+      }
+    }
+  },
+  "fileForMac": {
+    "message": "Found the one for your Mac"
+  },
+  "fileForWindows": {
+    "message": "Found the one for your Windows PC"
+  },
+  "fileForLinux": {
+    "message": "Found the one for your Linux PC"
+  },
+  "fileForAndroid": {
+    "message": "Found the one for your phone"
+  },
+  "fileOutOf": {
+    "message": "The right one of $value1$ files",
+    "placeholders": {
+      "value1": {
+        "content": "$1"
+      }
+    }
+  },
+  "fileChipUnsure": {
+    "message": "For Macs with an Apple chip. For an older Intel Mac, choose another."
+  },
+  "chooseOther": {
+    "message": "Choose another"
+  },
+  "hideThis": {
+    "message": "Hide"
+  },
+  "fileHelper": {
+    "message": "Point out the right file"
+  },
+  "fileHelperHint": {
+    "message": "On pages with a file for each kind of computer, show the one for yours. On an open PDF, offer to download it."
+  },
+  "pdfOpen": {
+    "message": "Keep this PDF"
+  },
+  "freezePage": {
+    "message": "Freeze the page"
+  },
+  "freezeHint": {
+    "message": "The page as one file: opens without the internet, even when the page is gone."
+  },
+  "freezing": {
+    "message": "Taking the page…"
+  },
+  "books": {
+    "message": "Books"
+  },
+  "files": {
+    "message": "Files"
+  },
+  "format": {
+    "message": "Format"
+  },
+  "lookBehind": {
+    "message": "Find the books behind the links"
+  },
+  "lookBehindHint": {
+    "message": "Reads up to $value1$ pages this page links to, on this site only.",
+    "placeholders": {
+      "value1": {
+        "content": "$1"
+      }
+    }
+  },
+  "lookingBehind": {
+    "message": "Read $value1$ of $value2$ pages · $value3$ books",
+    "placeholders": {
+      "value1": {
+        "content": "$1"
+      },
+      "value2": {
+        "content": "$2"
+      },
+      "value3": {
+        "content": "$3"
+      }
+    }
+  },
+  "stopLooking": {
+    "message": "Stop"
+  },
+  "lookDone": {
+    "message": "Read $value1$ linked pages · $value2$ books",
+    "placeholders": {
+      "value1": {
+        "content": "$1"
+      },
+      "value2": {
+        "content": "$2"
+      }
+    }
+  },
+  "lookRefused": {
+    "message": "The site doesn’t let programs read its pages."
+  },
+  "getBook": {
+    "message": "Keep this book"
+  },
+  "formatsMany": {
+    "message": "$value1$ formats",
+    "placeholders": {
+      "value1": {
+        "content": "$1"
+      }
+    }
+  },
+  "pdfDirect": {
+    "message": "Send PDF links straight to ADM"
+  },
+  "pdfDirectHint": {
+    "message": "Clicking one downloads it instead of opening it."
+  },
+  "getPaper": {
+    "message": "Keep this paper"
+  },
+  "browserTook": {
+    "message": "This site doesn’t let ADM in"
+  },
+  "browserTookOne": {
+    "message": "Your browser is downloading the file."
+  },
+  "browserTookMany": {
+    "message": "Your browser is downloading $value1$ files.",
+    "placeholders": {
+      "value1": {
+        "content": "$1"
+      }
+    }
+  },
+  "browserRefused": {
+    "message": "The browser couldn’t get a file either"
+  },
+  "browserRefusedHint": {
+    "message": "$value1$: open it on the site and save it there.",
+    "placeholders": {
+      "value1": {
+        "content": "$1"
+      }
+    }
+  },
+  "addSite": {
+    "message": "Add this site to my sources"
+  },
+  "addSiteHint": {
+    "message": "From then on ADM searches it with your other sources, in Discover"
+  },
+  "siteIsSource": {
+    "message": "One of your sources"
+  },
+  "siteBuiltIn": {
+    "message": "ADM already searches this site"
+  },
+  "teachAgain": {
+    "message": "Teach again"
+  },
+  "srcLooking": {
+    "message": "Looking at the site…"
+  },
+  "srcLookingHint": {
+    "message": "Trying its search with a word or two. Nothing is added yet."
+  },
+  "srcFound": {
+    "message": "I found these. Is that right?"
+  },
+  "srcSends": {
+    "message": "What you search for in Discover goes to this site too: $value1$",
+    "placeholders": {
+      "value1": {
+        "content": "$1"
+      }
+    }
+  },
+  "srcLocal": {
+    "message": "Only the list on this page. The words you search for stay on this computer."
+  },
+  "srcNoFiles": {
+    "message": "I saw no files on the pages I looked at. You can still open the results on the site."
+  },
+  "srcReplaces": {
+    "message": "It takes the place of what you taught before."
+  },
+  "srcAdd": {
+    "message": "Add"
+  },
+  "srcReplace": {
+    "message": "Replace"
+  },
+  "srcWrong": {
+    "message": "Wrong, let me show you"
+  },
+  "srcNoSearch": {
+    "message": "I didn’t find the site’s search"
+  },
+  "srcNoSearchHint": {
+    "message": "Search for something on the site, then press ADM’s button again."
+  },
+  "srcPageOnly": {
+    "message": "Add only this page"
+  },
+  "srcNoList": {
+    "message": "I didn’t find the results"
+  },
+  "srcNoListHint": {
+    "message": "Show me one: click the title of a result."
+  },
+  "srcShow": {
+    "message": "Show it"
+  },
+  "srcClosed": {
+    "message": "This site doesn’t let programs in"
+  },
+  "srcDrawn": {
+    "message": "Only a browser can show these results"
+  },
+  "srcInBrowser": {
+    "message": "If you add it, Discover opens its search in your browser."
+  },
+  "srcTeach": {
+    "message": "Click the title of a result"
+  },
+  "srcTeachHint": {
+    "message": "The click doesn’t open it. Esc cancels."
+  },
+  "srcNotLink": {
+    "message": "That isn’t a link. Click the title of a result"
+  },
+  "srcNotSearch": {
+    "message": "This isn’t the search"
+  },
+  "srcAdded": {
+    "message": "Added to your sources"
+  },
+  "srcAddedHint": {
+    "message": "Search for it in ADM, under Discover."
+  },
+  "srcBusy": {
+    "message": "The site is busy"
+  },
+  "srcLater": {
+    "message": "Try again in a while."
+  },
+  "srcSilent": {
+    "message": "The site didn’t answer"
+  },
+  "srcFailed": {
+    "message": "ADM couldn’t do that"
+  },
+  "srcAgainPlease": {
+    "message": "Press ADM’s button again"
   }
 }

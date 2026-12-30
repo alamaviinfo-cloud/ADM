@@ -29,7 +29,7 @@ function held(e: MouseEvent): boolean {
   }
 }
 
-function linkFrom(e: Event): string | undefined {
+export function linkFrom(e: Event): string | undefined {
   for (const n of e.composedPath()) {
     if (n instanceof HTMLAnchorElement || n instanceof HTMLAreaElement) {
       if (n.href) return n.href;

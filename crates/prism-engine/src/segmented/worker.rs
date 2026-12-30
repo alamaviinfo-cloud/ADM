@@ -20,11 +20,22 @@ const REQUEST_SECONDS: f64 = 2.0;
 /// A request only doubles when it ran at least this much faster than the previous one.
 const SPEED_RISING: f64 = 1.1;
 
+/// Shorter transfers say little about a connection's speed.
+const SPEED_SAMPLE: Duration = Duration::from_millis(100);
+
+/// A server may count a connection for a while after it was closed: a refusal right after is
+/// waited out so many times,
+const STILL_COUNTED: u32 = 6;
+/// for so long each.
+const A_MOMENT: Duration = Duration::from_millis(500);
+
 enum Pump {
     /// The assignment is finished (or was shrunk/raced away below the cursor).
     SegmentDone,
     /// The bounded request is finished; the assignment continues with a new request.
     RangeDone,
+    /// Leave this work for the place somebody is watching.
+    GiveWay,
     /// Re-open the stream (source URL changed).
     Reopen,
     /// The job is stopping.
@@ -41,12 +52,17 @@ struct Worker<F: RangeFetcher> {
     request_size: u64,
     /// Speed of the last completed bounded request (bytes/s; 0 = none since the last failure).
     last_speed: f64,
+    /// Measured speed of this connection (bytes/s; 0 = not known), used to share out the work.
+    speed: u64,
     /// Received bytes since the last failure (resets the retry counter).
     progressed: bool,
     /// The worker has received data at least once.
     ever_streamed: bool,
     /// Consecutive connection failures before the first byte was ever received.
     early_failures: u32,
+    /// How many refusals are waited out, because it has just closed a connection that the server
+    /// may still count (see [`Pump::GiveWay`]).
+    closed_one: u32,
 }
 
 /// Runs a worker to completion. The caller has already incremented `ctx.active_workers`.
@@ -73,6 +89,7 @@ pub(crate) async fn run_worker<F: RangeFetcher>(
     let mut w = Worker {
         request_size: ctx.min_request,
         last_speed: 0.0,
+        speed: 0,
         ctx: ctx.clone(),
         id,
         fetcher,
@@ -82,6 +99,7 @@ pub(crate) async fn run_worker<F: RangeFetcher>(
         progressed: false,
         ever_streamed: false,
         early_failures: 0,
+        closed_one: 0,
     };
     let exit = w.run(initial).await;
     w.set_connected(false);
@@ -127,10 +145,11 @@ impl<F: RangeFetcher> Worker<F> {
                     if ctx.try_retire() {
                         return WorkerExit::Retired;
                     }
-                    match ctx
-                        .table
-                        .acquire(self.id, self.allow_race && !any_limited(&ctx.limiters))
-                    {
+                    match ctx.table.acquire_at(
+                        self.id,
+                        self.speed,
+                        self.allow_race && !any_limited(&ctx.limiters),
+                    ) {
                         Some((a, kind)) => {
                             match kind {
                                 AcquireKind::Unowned => {}
@@ -209,7 +228,13 @@ impl<F: RangeFetcher> Worker<F> {
                 (a, _) => a,
             };
             let generation = ctx.source_generation.load(Ordering::Acquire);
-            match self.pump(stream, a, &mut cursor, req_end, generation).await {
+            let (from, since) = (cursor, Instant::now());
+            let pumped = self.pump(stream, a, &mut cursor, req_end, generation).await;
+            let took = since.elapsed();
+            if took >= SPEED_SAMPLE {
+                self.speed = ((cursor - from) as f64 / took.as_secs_f64()) as u64;
+            }
+            match pumped {
                 Ok(Pump::SegmentDone) => current = None,
                 Ok(Pump::RangeDone) => {
                     // Between requests is a good moment to retire (the segment goes back to
@@ -218,6 +243,11 @@ impl<F: RangeFetcher> Worker<F> {
                         self.release(current, false);
                         return WorkerExit::Retired;
                     }
+                }
+                Ok(Pump::GiveWay) => {
+                    self.release(current, false);
+                    current = None;
+                    self.closed_one = STILL_COUNTED;
                 }
                 Ok(Pump::Reopen) => {}
                 Ok(Pump::Stopped) => {
@@ -255,10 +285,14 @@ impl<F: RangeFetcher> Worker<F> {
         // A retry or reset: earn the request size back from the minimum.
         self.request_size = ctx.min_request;
         self.last_speed = 0.0;
+        self.speed = 0;
         if matches!(e.error, EngineError::Http { status: 429 | 503 }) {
             ctx.few_requests.store(true, Ordering::Relaxed);
         }
+        let refused = matches!(e.kind, FailKind::Refused | FailKind::MaybeRefused);
+        let still_counted = refused && self.closed_one > 0;
         match e.kind {
+            _ if still_counted => self.closed_one -= 1,
             FailKind::Fatal => {
                 self.release(Some(a), false);
                 return Some(WorkerExit::Fatal(e.error));
@@ -301,7 +335,7 @@ impl<F: RangeFetcher> Worker<F> {
             backoff.reset();
             self.progressed = false;
         }
-        *failures += 1;
+        *failures += u32::from(!still_counted);
         if *failures > ctx.max_retries {
             self.release(Some(a), true);
             return Some(WorkerExit::GaveUp(e.error));
@@ -317,6 +351,7 @@ impl<F: RangeFetcher> Worker<F> {
             });
         }
         let delay = match e.retry_after {
+            _ if still_counted => A_MOMENT,
             Some(d) => d.min(MAX_RETRY_AFTER),
             None if immediate => Duration::ZERO,
             None => backoff.next_delay(),
@@ -417,6 +452,10 @@ impl<F: RangeFetcher> Worker<F> {
                 self.progressed = true;
                 self.ever_streamed = true;
                 self.early_failures = 0;
+                self.closed_one = 0;
+            }
+            if !adv.stop && !a.race && ctx.table.gives_way(self.id) {
+                return Ok(Pump::GiveWay);
             }
             if adv.stop {
                 if self.fetcher.bounded() && req_end.is_some_and(|re| *cursor >= re) {

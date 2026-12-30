@@ -121,9 +121,16 @@ pub(crate) async fn supervise<FF: FetcherFactory>(
         let stopping = ctx.stop.is_cancelled();
         if !stopping && hold_until.is_none_or(|t| Instant::now() >= t) {
             hold_until = None;
-            while ctx.active_workers.load(Ordering::Acquire) < ramp.min(cap)
-                && ctx.table.has_work(ctx.race && !any_limited(&ctx.limiters))
-            {
+            // Counted once: a worker the server refuses ends at once, and filling its place in
+            // this same pass, before its exit was looked at below, would knock on a server that
+            // just said no, over and over (thousands of requests in the first second).
+            let missing = ramp
+                .min(cap)
+                .saturating_sub(ctx.active_workers.load(Ordering::Acquire));
+            for _ in 0..missing {
+                if !ctx.table.has_work(ctx.race && !any_limited(&ctx.limiters)) {
+                    break;
+                }
                 let fetcher = factory.create(next_id);
                 spawn_worker(&mut workers, &ctx, &mut next_id, fetcher, None);
             }

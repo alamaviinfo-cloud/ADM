@@ -125,7 +125,16 @@ where
 {
     let mut cmd = command(program);
     cmd.args(args);
-    let mut sp = Spawned::spawn(&mut cmd)?;
+    capture(tool, &mut cmd, timeout).await
+}
+
+/// [`run_capture`] for a command that is already put together.
+pub(crate) async fn capture(
+    tool: Tool,
+    cmd: &mut Command,
+    timeout: Duration,
+) -> Result<std::process::Output> {
+    let mut sp = Spawned::spawn(cmd)?;
     let stdout = sp.child.stdout.take();
     let stderr = sp.child.stderr.take();
     let read_out = async move {

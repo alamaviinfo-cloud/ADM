@@ -136,7 +136,7 @@ async fn install_managed_ffmpeg() {
 async fn probe_bbb(svc: &VideoService) -> VideoInfo {
     match svc.probe(BBB, &RequestContext::default()).await.unwrap() {
         Probe::Video(v) => *v,
-        Probe::Playlist(_) => panic!("expected video"),
+        _ => panic!("expected video"),
     }
 }
 
@@ -631,4 +631,29 @@ async fn unpacked_ytdlp_install_migration_update_and_start_time() {
         .expect("probe");
     eprintln!("probe {} ms", t.elapsed().as_millis());
     assert!(matches!(probe, Probe::Video(_)));
+}
+
+/// `cargo test -p prism-video --test live chinese -- --ignored --nocapture`
+#[tokio::test]
+#[ignore = "network"]
+async fn chinese_share_links() {
+    let dir = tempfile::tempdir().unwrap();
+    let service = prism_video::VideoService::new(dir.path().into(), Default::default());
+    for url in [
+        "https://v.kuaishou.com/GKTpYm",
+        "https://www.kuaishou.com/short-video/3x244er5vsnscni",
+        "https://www.douyin.com/video/6961737553342991651",
+        "https://v.douyin.com/iRNBho6u/",
+        "https://www.kuaishou.com/short-video/3x26ve6833k7622",
+    ] {
+        match service.probe(url, &Default::default()).await {
+            Ok(prism_video::Probe::Video(v)) => {
+                println!("{url}\n  {} — {:?} {:?}", v.title, v.uploader, v.duration);
+                for c in &v.choices {
+                    println!("    {:?} {:?} {:?}", c.kind, c.height, c);
+                }
+            }
+            other => println!("{url}\n  {other:?}"),
+        }
+    }
 }

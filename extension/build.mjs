@@ -1,6 +1,7 @@
 // Builds build/chromium and build/firefox (+ zips) from one source.
 //   node build.mjs           production (minified)
 //   node build.mjs --dev     unminified + inline source maps
+import { createHash } from 'node:crypto';
 import { build } from 'esbuild';
 import { copyFileSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative } from 'node:path';
@@ -12,19 +13,19 @@ const dev = process.argv.includes('--dev');
 const pkg = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'));
 const PUBLIC_KEY = readFileSync(join(root, 'keys', 'public-key.txt'), 'utf8').trim();
 
-export const CHROME_EXTENSION_ID = 'mmcdeiglkbfbicdjboocmhehodogilfl';
-export const GECKO_ID = 'prism@prismdl.site';
+export const CHROME_EXTENSION_ID = 'fdmhgkhlbjbbhkcmnjhgbmpcjdpigblm';
+export const GECKO_ID = 'damla@adm.extension';
 
 const icons = { 16: 'icons/icon-16.png', 32: 'icons/icon-32.png', 48: 'icons/icon-48.png', 128: 'icons/icon-128.png' };
 const common = {
   manifest_version: 3,
   name: '__MSG_extensionName__',
   default_locale: 'en',
-  short_name: 'Prism',
+  short_name: 'ADM',
   version: pkg.version,
   description: '__MSG_extensionDescription__',
   icons,
-  action: { default_popup: 'popup.html', default_title: 'Prism', default_icon: { 16: icons[16], 32: icons[32] } },
+  action: { default_popup: 'popup.html', default_title: 'ADM', default_icon: { 16: icons[16], 32: icons[32] } },
   options_ui: { page: 'options.html', open_in_tab: true },
   host_permissions: ['<all_urls>'],
   content_scripts: [{ matches: ['<all_urls>'], js: ['content.js'], run_at: 'document_start', all_frames: true }],
@@ -37,7 +38,8 @@ const manifests = {
     key: PUBLIC_KEY,
     minimum_chrome_version: '116',
     background: { service_worker: 'background.js' },
-    permissions: basePermissions,
+    // `pageCapture`: "Freeze the page" (asks nothing beyond the access to all sites above).
+    permissions: [...basePermissions, 'pageCapture'],
   },
   firefox: {
     ...common,
@@ -52,6 +54,8 @@ const manifests = {
 const entries = {
   background: 'src/background/index.ts',
   content: 'src/content/index.ts',
+  lasso: 'src/content/lasso.ts',
+  'source-card': 'src/content/source-card.ts',
   popup: 'src/popup/popup.ts',
   options: 'src/options/options.ts',
 };
@@ -130,6 +134,22 @@ function zipDir(dir, outFile) {
   writeFileSync(outFile, Buffer.concat([...locals, central, end]));
 }
 
+// ---- build id --------------------------------------------------------------------
+// A fingerprint of every file, in `background.js` and in `build.txt`: how an extension added by
+// hand notices that its folder holds a newer build (src/shared/self-update.ts).
+const BUILD_PLACEHOLDER = '@@ADM-BUILD@@';
+
+function stampBuild(dir) {
+  const hash = createHash('sha256');
+  for (const name of listFiles(dir).sort()) hash.update(name).update(readFileSync(join(dir, name)));
+  const id = hash.digest('hex').slice(0, 16);
+  const file = join(dir, 'background.js');
+  const code = readFileSync(file, 'utf8');
+  if (!code.includes(BUILD_PLACEHOLDER)) throw new Error('background.js has no place for the build id');
+  writeFileSync(file, code.replaceAll(BUILD_PLACEHOLDER, id));
+  writeFileSync(join(dir, 'build.txt'), id + '\n');
+}
+
 // ---- build ---------------------------------------------------------------------
 const outRoot = join(root, 'build');
 for (const target of ['chromium', 'firefox']) {
@@ -145,7 +165,7 @@ for (const target of ['chromium', 'firefox']) {
     minify: !dev,
     sourcemap: dev ? 'inline' : false,
     legalComments: 'none',
-    define: { __TARGET__: JSON.stringify(target) },
+    define: { __TARGET__: JSON.stringify(target), __BUILD_ID__: JSON.stringify(BUILD_PLACEHOLDER) },
     logLevel: 'warning',
     charset: 'utf8',
   });
@@ -153,6 +173,7 @@ for (const target of ['chromium', 'firefox']) {
   copyDir(join(root, 'static', 'icons'), join(out, 'icons'));
   copyDir(join(root, 'static', '_locales'), join(out, '_locales'));
   writeFileSync(join(out, 'manifest.json'), JSON.stringify(manifests[target], null, 2) + '\n');
-  zipDir(out, join(outRoot, `prism-${target}.zip`));
-  console.log(`built ${relative(root, out)} + build/prism-${target}.zip`);
+  stampBuild(out);
+  zipDir(out, join(outRoot, `adm-${target}.zip`));
+  console.log(`built ${relative(root, out)} + build/adm-${target}.zip`);
 }

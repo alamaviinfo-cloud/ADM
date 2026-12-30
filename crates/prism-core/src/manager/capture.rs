@@ -466,6 +466,17 @@ impl Core {
         fallback_name: Option<String>,
     ) -> CaptureInfo {
         let _rt = crate::rt::enter();
+        // A link to an add-on shows what it is; nothing is installed or downloaded by it.
+        if n.kind.is_none() && is_get(&n) && crate::addons::is_addon_link(&n.url) {
+            let url = n.url;
+            self.emit(CoreEvent::AddonLink { url: url.clone() });
+            return CaptureInfo {
+                id: new_id(),
+                source,
+                url,
+                ..Default::default()
+            };
+        }
         // A link to a model on Hugging Face opens the model window, where its files are picked
         // (#29); a link to a file's page there downloads the file instead of the page.
         if n.kind.is_none() && is_get(&n) {
@@ -832,6 +843,18 @@ impl Core {
         &self,
         title: String,
         page_url: Option<String>,
+        entries: Vec<BatchEntry>,
+    ) -> BatchInfo {
+        let info = self.stage_batch(title, page_url, entries);
+        self.emit(CoreEvent::BatchRequested(info.clone()));
+        info
+    }
+
+    /// A batch with its names and categories worked out, waiting for [`Self::confirm_batch`].
+    pub(crate) fn stage_batch(
+        &self,
+        title: String,
+        page_url: Option<String>,
         mut entries: Vec<BatchEntry>,
     ) -> BatchInfo {
         {
@@ -866,7 +889,6 @@ impl Core {
             .lock()
             .batches
             .insert(info.id.clone(), info.clone());
-        self.emit(CoreEvent::BatchRequested(info.clone()));
         info
     }
 
@@ -1736,7 +1758,7 @@ impl Core {
                 .map(String::from)
         };
         let fail = |code: &str, message: String| serde_json::json!({"ok": false, "error": {"code": code, "message": message}});
-        let app = serde_json::json!({"name": "Prism", "version": crate::APP_VERSION});
+        let app = serde_json::json!({"name": "ADM", "version": crate::APP_VERSION});
         match ty {
             "hello" => {
                 if let Some(v) = s("version") {
@@ -1756,6 +1778,7 @@ impl Core {
                     "protocol": 1,
                     "language": self.settings().general.language,
                     "settings": self.capture_rules(),
+                    "features": super::browser::FEATURES,
                 })
             }
             "status" | "ping" => {
@@ -1765,6 +1788,27 @@ impl Core {
                 self.emit(CoreEvent::ShowMain);
                 serde_json::json!({"ok": true})
             }
+            "downloads" => self.browser_downloads(),
+            "known" => self.browser_known(&msg),
+            "freeze" => match self.browser_freeze(&msg) {
+                Ok(()) => serde_json::json!({"ok": true, "accepted": true}),
+                Err(m) => fail("bad_request", m.into()),
+            },
+            "sourceHas" | "sourceLook" | "sourceTeach" | "sourceAdd" => {
+                match self.browser_source(ty, &msg).await {
+                    Ok(reply) => reply,
+                    // One of the hub's own words, or what went wrong in the end.
+                    Err(e) => {
+                        let e = e.to_string();
+                        let known = e.starts_with("source-") || e == crate::hub::NOT_A_SOURCE;
+                        fail(if known { &e } else { "bad_request" }, e.clone())
+                    }
+                }
+            }
+            "downloadAction" => match self.browser_action(&msg) {
+                Ok(()) => serde_json::json!({"ok": true}),
+                Err(m) => fail("bad_request", m.into()),
+            },
             "download" => {
                 tracing::info!(
                     "browser download request from {}",
@@ -1815,6 +1859,10 @@ impl Core {
                     ..Default::default()
                 };
                 let settings = self.settings();
+                if is_get(&n) && crate::addons::is_addon_link(&n.url) {
+                    self.emit(CoreEvent::AddonLink { url: n.url });
+                    return serde_json::json!({"ok": true, "accepted": true});
+                }
                 // "Download with Prism" on a link to a model on Hugging Face: the model window.
                 if is_get(&n)
                     && let Some(crate::huggingface::Link::Repo(_)) = crate::huggingface::parse(
@@ -1936,6 +1984,18 @@ impl Core {
                     return serde_json::json!({"ok": true, "accepted": false, "count": 0});
                 }
                 let title = s("title").unwrap_or_else(|| "Links from page".into());
+                // Already picked on the page or in the extension's window: no second list.
+                if let Some(mode) = self.asked_start(&msg) {
+                    let zip = msg.get("zip").and_then(|v| v.as_bool()) == Some(true);
+                    return match mode
+                        .and_then(|m| self.add_picked(title, s("pageUrl"), entries, m, zip))
+                    {
+                        Ok(count) => {
+                            serde_json::json!({"ok": true, "accepted": true, "count": count})
+                        }
+                        Err(e) => fail("app_error", e.to_string()),
+                    };
+                }
                 self.open_batch(title, s("pageUrl"), entries);
                 serde_json::json!({"ok": true, "accepted": true, "count": count})
             }
@@ -2043,6 +2103,11 @@ impl Core {
                     .and_then(|v| v.as_array())
                     .cloned()
                     .unwrap_or_default();
+                // "Download at night", or everything already chosen on the page: no window.
+                let asked = match self.asked_start(&msg).transpose() {
+                    Ok(m) => m,
+                    Err(e) => return fail("app_error", e.to_string()),
+                };
                 // A format picked in the in-page menu: start right away using the cached probe.
                 if let Some(format_id) = s("formatId") {
                     let cached = {
@@ -2063,6 +2128,7 @@ impl Core {
                                 })
                                 .cloned()
                         })
+                        .or_else(|| super::browser::audio_choice(&format_id, cached.as_ref()))
                         .unwrap_or_else(|| serde_json::json!({"id": format_id}));
                     let info = cached.unwrap_or_default();
                     let title = s("title")
@@ -2077,8 +2143,20 @@ impl Core {
                     // With the confirmation on: the Download video window with this quality
                     // picked — "Only a part", the folder and the other options are there, and
                     // the qualities show at once (the menu's probe is kept). It brings the tab's
-                    // session along for its probe and the download.
-                    if settings.general.show_capture_dialog {
+                    // session along for its probe and the download. Not for a part or subtitles
+                    // asked for on the page: the window would ask for them again.
+                    let part = super::browser::part_of(&msg, duration);
+                    let subtitles = msg.get("subtitles").and_then(|v| v.as_bool()) == Some(true);
+                    let options = if subtitles {
+                        super::browser::subtitle_options(&settings, &msg)
+                    } else {
+                        serde_json::Value::Null
+                    };
+                    if settings.general.show_capture_dialog
+                        && asked.is_none()
+                        && part.is_none()
+                        && !subtitles
+                    {
                         let v = self.open_video_with(
                             page_url,
                             title,
@@ -2091,23 +2169,26 @@ impl Core {
                         );
                         return serde_json::json!({"ok": true, "accepted": true, "downloadId": v.id});
                     }
-                    let n = self.video_item(
+                    let mut n = self.video_item(
                         &settings,
                         page_url.clone(),
                         &choice,
-                        &serde_json::Value::Null,
+                        &options,
                         Some(context),
                         title,
                         thumbnail,
                         duration,
                         None,
                     );
+                    if let Some(part) = part {
+                        only_part(&mut n, part);
+                    }
                     // The confirmation is off: it starts right away.
-                    let mode = if settings.downloads.auto_start {
+                    let mode = asked.unwrap_or(if settings.downloads.auto_start {
                         StartMode::Now
                     } else {
                         StartMode::Later
-                    };
+                    });
                     return match self.add_items(vec![n], mode) {
                         Ok(items) => {
                             serde_json::json!({"ok": true, "accepted": true, "downloadId": items.first().map(|i| i.id.clone())})
@@ -2184,7 +2265,7 @@ impl Core {
                     // Same "Download File" dialog / `showCaptureDialog` setting as the formatId
                     // path above, instead of always starting right away.
                     let fallback = titled.filter(|_| direct);
-                    return if settings.general.show_capture_dialog {
+                    return if settings.general.show_capture_dialog && asked.is_none() {
                         let info = self.capture_probed(n, CaptureSource::Browser, None, fallback);
                         serde_json::json!({"ok": true, "accepted": true, "downloadId": info.id})
                     } else {
@@ -2197,11 +2278,11 @@ impl Core {
                                 _ => name,
                             });
                         }
-                        let mode = if settings.downloads.auto_start {
+                        let mode = asked.unwrap_or(if settings.downloads.auto_start {
                             StartMode::Now
                         } else {
                             StartMode::Later
-                        };
+                        });
                         match self.add_items(vec![n], mode) {
                             Ok(items) => {
                                 serde_json::json!({"ok": true, "accepted": true, "downloadId": items.first().map(|i| i.id.clone())})
@@ -2245,6 +2326,9 @@ const VIDEO_SITES: &[&str] = &[
     "instagram.com",
     "tiktok.com",
     "douyin.com",
+    "iesdouyin.com",
+    "kuaishou.com",
+    "chenzhongtech.com",
     "facebook.com",
     "fb.watch",
     "reddit.com",
@@ -2502,9 +2586,10 @@ pub(crate) fn is_video_page(url: &str) -> bool {
     ) || crate::categories::extension_of(u.path())
         .is_some_and(|e| e.len() <= 4 && e != "html" && e != "php");
     !direct
-        && VIDEO_SITES
-            .iter()
-            .any(|s| host == *s || host.ends_with(&format!(".{s}")))
+        && (prism_video::gallery::is_picture_page(url)
+            || VIDEO_SITES
+                .iter()
+                .any(|s| host == *s || host.ends_with(&format!(".{s}"))))
 }
 
 /// Map a `prism_video::Probe` to the `probeVideo` reply the extension renders.

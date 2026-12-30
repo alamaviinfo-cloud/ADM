@@ -78,7 +78,13 @@ pub(crate) fn build_client(spec: &ClientSpec) -> Result<reqwest::Client, EngineE
         HttpPreference::Http1Only => vec![b"http/1.1".to_vec()],
         _ => vec![b"h2".to_vec(), b"http/1.1".to_vec()],
     };
+    // The bytes as the server sends them: ranges and sizes count those. Another crate in the
+    // build (monolith) turns reqwest's own decoding on for everybody.
     let mut b = reqwest::Client::builder()
+        .no_gzip()
+        .no_brotli()
+        .no_deflate()
+        .no_zstd()
         .tls_backend_preconfigured(tls)
         .connect_timeout(spec.connect_timeout)
         .read_timeout(spec.read_timeout)

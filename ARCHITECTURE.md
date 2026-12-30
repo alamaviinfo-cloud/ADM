@@ -1,6 +1,7 @@
-# Prism — Architecture
+# ADM: architecture
 
-Prism is an open-source, clean-room download manager in the spirit of Internet Download Manager (IDM):
+ADM is a fork of [Prism](https://github.com/FortoGraphy/prism-download-manager), and most of what is described here is Prism's design:
+an open-source, clean-room download manager in the spirit of Internet Download Manager (IDM):
 a fast multi-segment engine, deep browser integration, video grabbing, and a premium "liquid glass" desktop UI.
 
 ## 1. Stack decisions
@@ -12,9 +13,11 @@ a fast multi-segment engine, deep browser integration, video grabbing, and a pre
 | Desktop shell | **Tauri 2.12** (`app/src-tauri`) | Tiny binaries, native WebView (WebView2 / WebKitGTK / WKWebView), tray, notifications, single-instance, autostart plugins. Tauri 3 is still alpha. |
 | UI | **React 19 + TypeScript + Vite**, hand-written CSS with design tokens (CSS variables), `motion` for animation, `@tanstack/react-virtual` for the list, `zustand` for state | Fast iteration, mature ecosystem; CSS variables give us precise control over the glass material system. |
 | Browser extension | **Manifest V3** (Chromium family) + Firefox build from the same TypeScript source | One codebase, two manifests. |
-| Browser ↔ app | **Native messaging host** (`prism-native-host`, tiny Rust binary) → loopback HTTP to the app with a per-install bearer token | Native messaging is the only sanctioned channel from MV3; loopback keeps the host stateless and lets it auto-launch the app. |
+| Browser ↔ app | **Native messaging host** (`adm-native-host`, tiny Rust binary) → loopback HTTP to the app with a per-install bearer token | Native messaging is the only sanctioned channel from MV3; loopback keeps the host stateless and lets it auto-launch the app. |
 | Video | **yt-dlp + ffmpeg**, managed (downloaded, checksum-verified, auto-updated) by `prism-core::video` | yt-dlp is the best-maintained extractor set; we accelerate plain HTTP formats with our own segmented engine. |
 | Storage | **SQLite** (WAL, `synchronous=NORMAL`, checkpoints) | Crash-safe history, queues, settings and resumable segment state. |
+| Add-ons | **QuickJS** (`rquickjs`, MIT) in a process of its own, `prism-addon-box` | Add-ons may contain code. It gets no files, no network and no part of ADM; ADM does what it asks for, after checking it. |
+| Film player (Mac) | **libVLC 3.0**, from VideoLAN when somebody installs it, in a program of its own, `adm-player` | A film can be watched while it comes. When VLC falls over, the downloads go on; only that program may load a library somebody else signed. |
 | Torrent | **librqbit** (Apache-2.0) behind `prism-core::torrent` | Pure Rust, embeddable, magnet + .torrent, works on Windows/Linux/macOS. |
 
 ## 2. Repository layout
@@ -24,11 +27,14 @@ Cargo.toml                 workspace
 crates/
   prism-engine/            download engine library (no UI, no DB)
   prism-core/              application core: manager, db, queues, scheduler, grabber, video, ipc, platform
-  prism-native-host/       native messaging host binary (browser <-> app bridge)
+  prism-addon-box/         runs one add-on's code: the engine, its limits, the lock, and the line protocol to ADM
+  adm-player/              the film window: VLC's engine in a native view, ADM's controls in a clear web layer above it
+  adm-native-host/       native messaging host binary (browser <-> app bridge)
   prism-testserver/        configurable local HTTP test server (throttle, drops, no-range, redirects, auth, limits) for tests + benchmarks
 app/                       Vite + React UI
   src-tauri/               Tauri 2 shell (commands, events, tray, windows)
 extension/                 MV3 extension (Chromium + Firefox builds)
+examples/addons/           small add-ons to start from (JSON answers, web pages, a page of its own, no code)
 design/                    moodboard + hi-fi mockups (design exploration)
 docs/                      behavior report, research notes, design system, benchmarks, build docs
 marketing/                 promo assets
@@ -45,7 +51,7 @@ flowchart LR
     POP[Popup: media on page] --> SW
     SW -- downloads.onDeterminingFilename<br/>webRequest sniffing --> SW
   end
-  SW <-- stdio JSON<br/>native messaging --> NH[prism-native-host]
+  SW <-- stdio JSON<br/>native messaging --> NH[adm-native-host]
   NH -- HTTP 127.0.0.1:port<br/>Bearer token --> IPC
   subgraph App[Prism app process]
     IPC[core::ipc axum server] --> MGR
@@ -58,10 +64,51 @@ flowchart LR
     MGR --> TOR[core::torrent<br/>librqbit]
     MGR --> GRAB[core::grabber]
     MGR --> CLIP[clipboard monitor]
+    MGR --> ADD[core::addons]
     MGR --> AV[antivirus hook]
   end
+  ADD <-- stdio JSON lines --> BOX[adm --addon-box<br/>one process per add-on]
+  ADD -- only the sites<br/>on the add-on's card --> NET
   ENG --> NET((HTTP/1.1, HTTP/2, FTP/FTPS,<br/>HLS, DASH))
 ```
+
+### Add-ons
+
+An add-on is one `.admaddon` file: a zip with a card (`adm-addon.json`), and either a source for Discover
+without code (`recipe.json`) or JavaScript (`main.js` and its modules). In ADM it is one more source of
+Discover, `addon:<id>`.
+
+- **The process.** ADM starts itself again as `adm --addon-box` with an empty environment and gives it the
+  code over stdin. On macOS it locks itself before it reads any of it: no files, no network, no other
+  programs. On Windows and Linux there is no such lock yet, so ADM refuses add-ons with code there.
+- **The limits.** 64 MB, 2 seconds of work and 30 seconds in all for one call, 20 requests, 4 at the same
+  time. What goes beyond is ended; downloads don't notice. A box that rests for 60 seconds is closed.
+- **The network.** The code asks, ADM fetches (`addons::net`): only `https`, only the sites on the card,
+  only public addresses, checked again at every redirect. No cookies and no logins of the user go along.
+- **The pages.** `screen()` answers with a list of parts (`addons::screen`), never with HTML; the window draws
+  them with Discover's own cards. The window keeps the state of a page. What the user chose in an add-on's
+  settings is in its record and goes to the box when it starts; secrets are taken out of its log.
+- **The community's list.** `addons::list` keeps the last good copy of one JSON file: what is offered (its package
+  must have the listed SHA-256 and card), what is newer, and what is blocked and stays off. `examples/check_list.rs`
+  checks a list with the same code. There is no address of a list yet (`LIST_URL`).
+- **The files.** Works and files it answers with are read by `addons::works`; programs and scripts are left
+  out, and nothing is downloaded before the user presses *Download*.
+
+### The film player
+
+- **The watched place.** The film window reads the file over an address of `core::play`: 127.0.0.1, 256 random
+  bits, one file, good until the window closes. A request for bytes that aren't there waits and tells the engine
+  (`DownloadHandle::watch`); one connection leaves its work and starts there, and another comes near it for each
+  second the reader still waits. Without a watcher the engine shares out work exactly as before.
+- **The engine.** `play::engine` takes the newest VLC 3.0 from VideoLAN, checks its SHA-256 and that it is signed by
+  VideoLAN's Apple account, and copies only `lib` and `plugins`, with their dates (VLC's list of plugins is only
+  good with them). `adm-player --check` then opens what films need once: the system looks into each new library
+  the first time, which would otherwise hold up the first film for 10 to 20 seconds.
+- **The window.** `adm-player` is packed as `Contents/Helpers/ADM Film.app` by `scripts/build-player.mjs` and signed
+  there with `disable-library-validation`, which ADM itself doesn't have. Before it opens anything it locks itself
+  (`lock.rs`): no writing, no other programs, no network but 127.0.0.1, none of the user's files but subtitles.
+  ADM and the window talk in JSON lines over stdin and stdout (`talk.rs`); when stdin ends, it ends.
+- **Its test.** `crates/adm-player/tests/film.rs` drives the real window with a real film; by hand, see there.
 
 ## 4. Engine design (`prism-engine`)
 
@@ -81,7 +128,7 @@ sequenceDiagram
   loop until all ranges done
     W->>S: GET Range: bytes=a-b (keep-alive reused per worker)
     S-->>W: body chunks -> rate limiter -> positioned write
-    W->>E: segment done -> steal: split largest remaining at midpoint
+    W->>E: segment done -> steal: split what would finish last, by speed
   end
   E->>E: flush + fsync, verify size, rename .prismpart -> final
   E->>M: Event::Completed
@@ -90,7 +137,7 @@ sequenceDiagram
 ### 4.2 Key algorithms
 
 * **Probe without an extra round trip.** The first request is `GET` with `Range: bytes=0-`. A `206` with `Content-Range` proves range support and gives the size; the same response body keeps streaming as the first segment. A `200` means no range support → single connection, non-resumable unless size + validators allow restart.
-* **Dynamic segmentation (IDM-style work stealing).** A segment is `{start, pos, end}` where `end` is an `AtomicU64` that other workers may *shrink*. When a worker is idle it takes the segment with the largest `end - pos`, and if that remainder is `>= 2 * min_split` (default 512 KiB, 4 KiB aligned) it splits at the midpoint: the victim's `end` shrinks, the worker gets `[mid, old_end)`. A victim notices the shrunk `end` on its next chunk, writes up to it, and drops its connection (the server would keep sending bytes we no longer want). Result: every connection stays busy until the very end, and the slow tail is split down.
+* **Dynamic segmentation (IDM-style work stealing).** A segment is `{start, pos, end}` where `end` is an `AtomicU64` that other workers may *shrink*. When a worker is idle it takes the segment that would finish *last* at its connection's measured speed, and splits it in proportion to the two connections' speeds (4 KiB aligned; halves while speeds are unknown), so both end together: the victim's `end` shrinks, the worker gets `[split, old_end)`. Small remainders (down to 64 KiB) are still split when their connection would need more than about a second for them. A victim notices the shrunk `end` on its next chunk, writes up to it, and drops its connection (the server would keep sending bytes we no longer want). Result: every connection stays busy until the very end, and the slow tail is split down.
 * **Connections.** Every worker owns its **own** `reqwest::Client` (HTTP/1.1 by default) so each segment is a separate TCP connection (multiple congestion windows beat HTTP/2 multiplexing for bulk throughput) and keep-alive reuse is deterministic: a worker that fully drained a bounded range reuses its socket for the next range. HTTP/2 can be enabled per download; HTTP/3 is an experimental compile-time feature.
 * **Server connection limits.** If a non-first connection is refused (`429`, `503`, `403` after a successful probe, connect refused/reset before any byte), the engine lowers that download's target connection count to the number currently active, records the limit in a shared per-host `HostLimits` table (so later downloads start below it) and retries the failed worker later with exponential backoff.
 * **Retries.** Transient errors (timeouts, resets, `5xx`, `429`, short reads) → exponential backoff with jitter (0.5 s · 2ⁿ, cap 30 s). A worker gives up after `max_retries` consecutive failures *without progress*; the download fails only when no worker can make progress. Fatal errors (`404`, `410`, `401` without credentials, disk full, validator mismatch) stop immediately with a typed error.
@@ -163,7 +210,7 @@ Extension → host → app messages are JSON objects `{ "type": ..., ... }`:
 | `status` | — | Health check for the integration status page. |
 
 Host → app is `POST /v1/message` with `Authorization: Bearer <token>`; the host launches the app (`prism --background`) if `ipc.json` is missing or stale and waits up to 5 s.
-Native messaging host name: `dev.prism.host`.
+Native messaging host name: `org.adm.host`.
 
 ## 7. UI architecture
 

@@ -1,0 +1,33 @@
+[package]
+name = "prism-addon-box"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "The closed box that add-on code runs in: a JavaScript engine in a process of its own, which can only ask ADM for things."
+
+# The box alone, for the tests; ADM starts itself as the box.
+[[bin]]
+name = "addon-box"
+path = "src/bin/addon-box.rs"
+
+[dependencies]
+# QuickJS, without any of its own ways to the system.
+rquickjs = { version = "0.12", default-features = false, features = ["std", "loader"] }
+scraper = "0.27"
+# The type of scraper's marks for elements; the version is scraper's own.
+ego-tree = "*"
+serde = { workspace = true }
+serde_json = { workspace = true }
+url = { workspace = true }
+anyhow = { workspace = true }
+tokio = { workspace = true }
+futures-util = { workspace = true }
+tokio-util = { workspace = true, optional = true }
+
+[dev-dependencies]
+tempfile = "3"
+
+[features]
+# A box on a thread of the same process, for the tests of prism-core. It has no lock.
+here = ["tokio-util/io-util"]

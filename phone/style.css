@@ -1,0 +1,49 @@
+:root {
+  color-scheme: light dark;
+  --bg: #eaf1fb; --bg2: #f6eef6; --text: #111827; --dim: #596377; --glass: rgb(255 255 255 / .62); --edge: rgb(255 255 255 / .9);
+  --line: rgb(16 24 48 / .08); --fill: rgb(16 24 48 / .06); --accent: #1f6fe5; --ok: #14804a; --bad: #c0332b; --shadow: 0 10px 30px rgb(40 70 130 / .12);
+}
+@media (prefers-color-scheme: dark) {
+  :root { --bg: #0b0f1a; --bg2: #171226; --text: #eef1f8; --dim: #a2abbd; --glass: rgb(255 255 255 / .07); --edge: rgb(255 255 255 / .12); --line: rgb(255 255 255 / .1); --fill: rgb(255 255 255 / .09); --accent: #3b86f7; --ok: #56d391; --bad: #ff8a80; --shadow: 0 10px 30px rgb(0 0 0 / .35); }
+}
+* { box-sizing: border-box; }
+html { background: var(--bg); -webkit-text-size-adjust: 100%; }
+body { margin: 0; min-height: 100dvh; color: var(--text); font: 16px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; background: radial-gradient(120% 60% at 90% 0, var(--bg2), transparent 70%), var(--bg); }
+main { max-width: 520px; margin: 0 auto; padding: calc(20px + env(safe-area-inset-top)) 16px calc(24px + env(safe-area-inset-bottom)); display: grid; gap: 14px; }
+header { display: flex; align-items: center; gap: 12px; padding: 4px; }
+h1 { margin: 0; font-size: 21px; line-height: 1.2; font-weight: 700; overflow-wrap: anywhere; }
+img { border-radius: 22%; }
+.card { background: var(--glass); border: 1px solid var(--edge); border-radius: 24px; box-shadow: var(--shadow); -webkit-backdrop-filter: blur(18px); backdrop-filter: blur(18px); padding: 14px; margin: 0; }
+form.card { display: grid; gap: 12px; }
+.none { display: grid; justify-items: center; gap: 14px; text-align: center; padding: 36px 22px; margin-top: 12vh; }
+.none p { margin: 0; color: var(--dim); }
+button { font: inherit; color: inherit; border: 0; background: none; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+button:focus-visible, input:focus-visible { outline: 3px solid color-mix(in srgb, var(--accent) 55%, transparent); outline-offset: 1px; }
+.field { display: flex; gap: 8px; }
+.field input { flex: 1; min-width: 0; height: 50px; padding: 0 14px; font: inherit; color: inherit; background: var(--fill); border: 0; border-radius: 15px; }
+.field input::placeholder { color: var(--dim); }
+.soft { min-height: 44px; padding: 0 16px; border-radius: 15px; background: var(--fill); font-weight: 600; }
+.note { margin: 0; color: var(--bad); font-size: 14px; }
+.seg { display: grid; grid-template-columns: repeat(4, 1fr); gap: 3px; padding: 3px; border-radius: 15px; background: var(--fill); }
+.seg button { min-height: 44px; padding: 0 4px; border-radius: 12px; font-size: 14px; color: var(--dim); overflow: hidden; text-overflow: ellipsis; }
+.seg [aria-checked="true"] { background: var(--glass); color: var(--text); font-weight: 600; box-shadow: 0 1px 4px rgb(0 0 0 / .12); }
+.go { min-height: 54px; border-radius: 17px; background: var(--accent); color: #fff; font-size: 17px; font-weight: 700; }
+.go:active { filter: brightness(.92); }
+.chips { display: flex; gap: 8px; overflow-x: auto; padding: 2px; }
+.chips button { flex: none; min-height: 40px; padding: 0 14px; border-radius: 999px; background: var(--fill); }
+.chips [aria-pressed="true"] { background: var(--accent); color: #fff; }
+.list { list-style: none; padding: 4px 14px; }
+.row { display: flex; gap: 12px; align-items: flex-start; padding: 12px 0; }
+.row + .row { border-top: 1px solid var(--line); }
+.row div { min-width: 0; display: grid; }
+.row b { font-weight: 600; font-size: 15px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.row small { color: var(--dim); font-size: 13px; }
+.row .why { overflow-wrap: anywhere; }
+.mark { flex: none; display: grid; place-items: center; width: 34px; height: 34px; border-radius: 11px; background: var(--fill); color: var(--dim); }
+.mark svg { width: 19px; height: 19px; }
+.is-received .mark { color: var(--accent); }
+.is-done .mark, .is-done small { color: var(--ok); }
+.is-failed .mark, .is-failed small:first-of-type { color: var(--bad); }
+.tips { display: grid; gap: 8px; padding: 4px 6px; color: var(--dim); font-size: 13.5px; }
+.tips p { margin: 0; }
+.plain { justify-self: start; min-height: 44px; padding: 0 6px; color: var(--dim); font-size: 14px; text-decoration: underline; text-underline-offset: 3px; }

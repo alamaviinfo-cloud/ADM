@@ -1,18 +1,18 @@
-//! Well-known locations of Prism's per-user data.
+//! Well-known locations of ADM's per-user data.
 //!
-//! The layout must stay in sync with `prism-native-host`, which reads `ipc.json`
+//! The layout must stay in sync with `adm-native-host`, which reads `ipc.json`
 //! from the same directory to find the running app.
 
 use std::path::PathBuf;
 
 /// Environment variable that overrides the data directory (tests, portable mode).
-pub const DATA_DIR_ENV: &str = "PRISM_DATA_DIR";
+pub const DATA_DIR_ENV: &str = "ADM_DATA_DIR";
 
 /// Per-user application data directory.
 ///
-/// * Windows: `%APPDATA%\Prism`
-/// * Linux:   `$XDG_DATA_HOME/prism` (default `~/.local/share/prism`)
-/// * macOS:   `~/Library/Application Support/Prism`
+/// * Windows: `%APPDATA%\ADM`
+/// * Linux:   `$XDG_DATA_HOME/adm` (default `~/.local/share/adm`)
+/// * macOS:   `~/Library/Application Support/ADM`
 ///
 /// A `portable.txt` file next to the executable switches to `<exe dir>/data`.
 pub fn data_dir() -> PathBuf {
@@ -24,9 +24,9 @@ pub fn data_dir() -> PathBuf {
     }
     let base = dirs::data_dir().unwrap_or_else(|| PathBuf::from("."));
     if cfg!(target_os = "linux") {
-        base.join("prism")
+        base.join("adm")
     } else {
-        base.join("Prism")
+        base.join("ADM")
     }
 }
 

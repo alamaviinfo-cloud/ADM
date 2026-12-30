@@ -42,6 +42,11 @@ export function statusView(item: DownloadItem, progress?: Progress | null): Stat
   return { ...base, label, detail };
 }
 
+/** The server turned this download away but serves a browser: a 403, a bot check or a page that starts
+ *  the download itself, in the words of prism-engine's `user_message`. */
+export const wantsBrowser = (item: DownloadItem, status: Status = item.status) =>
+  status === "failed" && item.kind === "http" && /\(HTTP 403\)|only a web browser|a web page instead of the file/.test(item.error ?? "");
+
 /** Title-row status filter, applied on top of the sidebar view. */
 export function matchesFilter(status: Status, filter: "all" | "active" | "queued" | "completed" | "failed" | "missing"): boolean {
   switch (filter) {
@@ -155,6 +160,7 @@ const BUILTIN_NAMES = new Set([
   tk("Other"),
   tk("Main queue"),
   tk("One at a time"),
+  tk("Night"),
 ]);
 
 /** A category's or queue's name as shown in the UI. */

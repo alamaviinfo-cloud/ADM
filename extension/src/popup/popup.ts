@@ -1,9 +1,16 @@
-import { initLanguage, onLanguageChange, setDocumentLanguage, t } from '../shared/i18n';
+import { initLanguage, onLanguageChange, percent, setDocumentLanguage, t } from '../shared/i18n';
 import { api, sendInternal } from '../shared/api';
-import { icons, prismMark } from '../shared/icons';
-import { type MediaItem, type StreamFamily, groupStreams, humanSize, variantLabel } from '../shared/media';
-import type { ActionResult, ConnectionInfo, PopupState } from '../shared/messages';
-import type { BatchKind } from '../shared/protocol';
+import { icons, admMark } from '../shared/icons';
+import { dropSvg, num, setLevel } from '../shared/drop';
+import { humanSize, variantLabel } from '../shared/media';
+import type { ActionResult, ConnectionInfo, PageContent, PopupState, RunningResult, SourceHas } from '../shared/messages';
+import type { BatchKind, DownloadAction, DownloadBrief, StartWhen } from '../shared/protocol';
+import { isExcluded } from '../shared/rules';
+import { activeSettings } from '../shared/settings';
+import { clock } from '../shared/time';
+import { type Found, fetchPage, keepFound, keptFound, linksToRead, readOn } from './deeper';
+import { type Thing, type ThingKind, thingsOf, totalOf } from './things';
+import { DEEPER_MAX, type Work, formatLabel, offers } from '../shared/page-files';
 
 setDocumentLanguage();
 
@@ -13,6 +20,26 @@ let state: PopupState | null = null;
 let busy = false;
 /** The rendition picked in each stream's row (by family key); the best one otherwise. */
 const chosen = new Map<string, string>();
+/** Pictures, posters and lengths read from the page itself. */
+let content: PageContent = { images: [], videos: [] };
+let tabTitle = '';
+let things: Thing[] = [];
+let filter: 'all' | ThingKind = 'all';
+/** The user chose what to see; until then a page with books shows them. */
+let filtered = false;
+/** Files of one type only (`DOCX`); '': all. */
+let ext = '';
+/** The books and files the page links to, and the books found behind its links. */
+let onPage: Work[] = [];
+let found: Found | undefined;
+let looking: AbortController | null = null;
+const picked = new Set<string>();
+/** Sizes the pictures' servers told, by address (0: asked, not told). */
+const sizes: Record<string, number> = {};
+let asZip = false;
+let runs: RunningResult | null = null;
+/** The source of Discover that searches this site; `undefined`: not told (yet). */
+let source: SourceHas['source'] | undefined;
 
 function esc(s: string): string {
   return s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
@@ -56,60 +83,223 @@ function alertCard(c: ConnectionInfo): string {
   </section>`;
 }
 
-function kindIcon(m: MediaItem): string {
-  if (m.kind === 'audio') return icons.audio(16);
-  if (m.kind === 'hls' || m.kind === 'dash') return icons.stream(16);
-  return icons.film(16);
+// ---- the page's things ------------------------------------------------------------------
+
+const live = (): boolean => !!state?.state.features?.includes('picked');
+
+function hostOf(url: string | undefined): string {
+  try {
+    const u = new URL(url ?? '');
+    return /^https?:$/.test(u.protocol) ? u.hostname.replace(/^www\./, '') : '';
+  } catch {
+    return '';
+  }
 }
 
-function mediaMeta(m: MediaItem, picker = false): string {
-  const kind = m.kind === 'hls' ? 'HLS' : m.kind === 'dash' ? 'DASH' : m.mime || (m.kind === 'audio' ? t('audio') : t('video'));
-  // With a quality picker next to it, the picker says the quality and size.
-  return picker ? kind : [kind, m.quality, humanSize(m.size)].filter(Boolean).join(' · ');
+const siteOff = (): boolean => !!state && isExcluded([state.tabUrl], activeSettings(state.state).excludedSites);
+
+function refreshThings(): void {
+  if (!state) return;
+  things = siteOff()
+    ? []
+    : thingsOf({ media: state.media, content, tabUrl: state.tabUrl, tabTitle, videoSites: state.state.settings.videoSites, chosen, works: allWorks() });
+  for (const id of [...picked]) if (!things.some((x) => x.id === id)) picked.delete(id);
+  if (!filtered) filter = things.some((x) => x.kind === 'book') && !things.some((x) => x.kind === 'video') ? 'book' : 'all';
+  if (filter !== 'all' && !things.some((x) => x.kind === filter)) filter = 'all';
+  if (ext && !things.some((x) => x.kind === 'file' && x.labels[0] === ext)) ext = '';
 }
 
-function chosenOf(g: StreamFamily): MediaItem {
-  return g.ordered.find((m) => m.key === chosen.get(g.key)) ?? g.primary;
+function allWorks(): Work[] {
+  const have = new Set(onPage.flatMap((w) => w.files.map((f) => f.url)));
+  return [...onPage, ...(found?.works ?? []).filter((w) => !w.files.some((f) => have.has(f.url)))];
 }
 
-/** One row per stream (#230); a stream seen in several qualities gets a picker. */
-function mediaRow(g: StreamFamily): string {
-  const m = chosenOf(g);
-  const picker =
-    g.ordered.length > 1
-      ? `<select class="variant" data-fam="${esc(g.key)}" aria-label="${esc(t('quality'))}" title="${esc(t('quality'))}">${g.ordered
-          .map((v) => `<option value="${esc(v.key)}"${v === m ? ' selected' : ''}>${esc([variantLabel(v), humanSize(v.size)].filter(Boolean).join(' · '))}</option>`)
-          .join('')}</select>`
-      : '';
-  return `<div class="media" data-key="${esc(m.key)}">
-    <span class="kind">${kindIcon(m)}</span>
-    <span class="tx"><span class="name" title="${esc(m.url)}">${esc(m.name)}</span><span class="meta${picker ? ' has-variant' : ''}"><span>${esc(mediaMeta(m, !!picker))}</span>${picker}</span></span>
-    <button class="btn" data-act="media" data-key="${esc(m.key)}">${icons.download(14)}${t('download')}</button>
+const isFile = (x: Thing): boolean => x.kind === 'book' || x.kind === 'file';
+const shownThings = (): Thing[] => things.filter((x) => (filter === 'all' || x.kind === filter) && (filter !== 'file' || !ext || x.labels[0] === ext));
+
+/** A book or a file: a row, its title in full sight. */
+function fileRow(x: Thing): string {
+  const on = picked.has(x.id);
+  const all = x.formats!;
+  const size = humanSize(sizes[x.url]);
+  return `<div class="thing file${on ? ' on' : ''}" data-id="${esc(x.id)}">
+    <button class="face" type="button" data-act="pick" aria-pressed="${on}" aria-label="${esc(x.name)}">
+      <span class="art">${x.kind === 'book' ? icons.book(20) : icons.file(20)}</span>${x.thumb ? `<img src="${esc(x.thumb)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : ''}<span class="tick">${icons.check(12)}</span></button>
+    <span class="tx"><span class="name" title="${esc(`${x.name}\n${x.url}`)}"><bdi>${esc(x.name)}</bdi></span>
+      ${all.length > 1
+        ? `<select class="variant" data-fam="${esc(x.id)}" aria-label="${esc(t('format'))}">${all.map((f) => `<option value="${esc(f.url)}"${f.url === x.url ? ' selected' : ''}>${esc(formatLabel(f, all))}</option>`).join('')}</select>`
+        : `<span class="muted">${esc([all[0]!.ext, size].filter(Boolean).join(' · '))}</span>`}</span>
+    <button class="get" type="button" data-act="one" title="${esc(t('download'))}" aria-label="${esc(`${t('download')}: ${x.name}`)}">${icons.download(15)}</button>
   </div>`;
 }
 
-function mediaSection(media: MediaItem[]): string {
-  const groups = groupStreams(media);
-  return `<h2>${t('mediaOnPage')} <span class="count" id="media-count">${groups.length}</span>${
-    groups.length ? `<span class="spacer"></span><button class="btn ghost small" data-act="clear" title="${esc(t('clearMediaHint'))}">${t('clearMedia')}</button>` : ''
-  }</h2>
-      <div class="list" id="media">${
-        groups.length ? groups.map(mediaRow).join('') : `<div class="empty"><b>${t('noMedia')}</b>${t('playMediaHint')}</div>`
-      }</div>`;
+/** Looking behind the page's links, where books usually are on a list of them. */
+function deeperBar(): string {
+  if (!content.links || siteOff() || things.some((x) => x.kind === 'video')) return '';
+  if (looking) {
+    return `<div class="deeper" role="status"><span>${t('lookingBehind', [String(found?.read.length ?? 0), String(found?.total ?? 0), String(found?.works.length ?? 0)])}</span><button class="link" type="button" data-act="stoplooking">${t('stopLooking')}</button></div>`;
+  }
+  const left = linksToRead(content.links, found).length;
+  if (found?.refused) return `<div class="deeper" role="status"><span>${t('lookRefused')}</span></div>`;
+  if (found && !left) return `<div class="deeper" role="status"><span>${t('lookDone', [String(found.read.length), String(found.works.length)])}</span></div>`;
+  // One or two links are no list.
+  if (left < 3 && !found) return '';
+  return `<button class="btn soft wide deeper-go" type="button" data-act="deeper" title="${esc(t('lookBehindHint', String(DEEPER_MAX)))}">${icons.book(17)}${t('lookBehind')}</button>`;
+}
+
+function tile(x: Thing): string {
+  const on = picked.has(x.id);
+  const stream = x.family;
+  const art = x.kind === 'audio' ? icons.audio(26) : x.kind === 'image' ? icons.image(26) : icons.film(26);
+  const picker =
+    stream && stream.ordered.length > 1
+      ? `<select class="variant" data-fam="${esc(stream.key)}" aria-label="${esc(t('quality'))}" title="${esc(t('quality'))}">${stream.ordered
+          .map((v) => `<option value="${esc(v.key)}"${v.key === x.pick.mediaKey ? ' selected' : ''}>${esc([variantLabel(v), humanSize(v.size)].filter(Boolean).join(' · '))}</option>`)
+          .join('')}</select>`
+      : '';
+  const get = x.pick.mediaKey ? `data-act="media" data-key="${esc(x.pick.mediaKey)}"` : 'data-act="one"';
+  return `<div class="thing ${stream || x.id === 'page' ? 'media' : 'pic'} k-${x.kind}${on ? ' on' : ''}" data-id="${esc(x.id)}">
+    <button class="face" type="button" data-act="pick" aria-pressed="${on}" aria-label="${esc(x.name)}">
+      <span class="art">${art}</span>${x.thumb ? `<img src="${esc(x.thumb)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : ''}
+      <span class="tick">${icons.check(13)}</span>${x.labels.length ? `<span class="lab">${esc(x.labels.join(' · '))}</span>` : ''}
+    </button>
+    <button class="get" type="button" ${get} title="${esc(t('download'))}" aria-label="${esc(`${t('download')}: ${x.name}`)}">${icons.download(14)}</button>
+    ${stream || x.id === 'page' ? `<span class="name" title="${esc(x.url)}">${esc(x.name)}</span>${picker}` : ''}
+  </div>`;
+}
+
+function siteCard(): string {
+  const host = hostOf(state?.tabUrl);
+  const off = siteOff();
+  // One the user's own list (Options, the app) names is switched on there, not here.
+  const fixed = off && isExcluded([state?.tabUrl], state!.state.settings.excludedSites);
+  const n = things.length;
+  return `<div class="brand"><h1 id="found">${off ? t('siteOff') : n > 1 ? t('foundMany', String(n)) : n ? t('foundOne') : t('foundNone')}</h1>
+      <span class="muted site">${host ? esc(host) : t('downloadManager')}</span></div>
+      ${host ? `<label class="switch" title="${esc(t('siteSwitch'))}"><input type="checkbox" id="site" ${off ? '' : 'checked'} ${fixed ? 'disabled' : ''} aria-label="${esc(t('siteSwitch'))}"><span></span></label>` : ''}`;
+}
+
+function gridSection(): string {
+  if (siteOff()) return `<div class="empty"><b>${t('siteOff')}</b>${t('siteOffHint')}</div>`;
+  const count = (k: ThingKind) => things.filter((x) => x.kind === k).length;
+  if (!things.length) return `<div class="empty"><b>${t('noMedia')}</b>${t('playMediaHint')}</div>${deeperBar()}`;
+  const chips: Array<[typeof filter, string, number]> = [
+    ['all', t('all'), things.length],
+    ['video', t('video'), count('video')],
+    ['image', t('images'), count('image')],
+    ['audio', t('audio'), count('audio')],
+    ['book', t('books'), count('book')],
+    ['file', t('files'), count('file')],
+  ];
+  const shown = shownThings();
+  const kinds = filter === 'file' ? [...new Set(things.filter((x) => x.kind === 'file').map((x) => x.labels[0]!))].sort() : [];
+  return `<div class="filters">${chips
+    .filter(([, , n]) => n)
+    .map(([k, label, n]) => `<button class="fchip" type="button" data-act="filter" data-f="${k}" aria-pressed="${filter === k}">${label} <span${k === 'video' ? ' id="media-count"' : ''}>${n}</span></button>`)
+    .join('')}</div>
+    ${kinds.length > 1 ? `<div class="filters exts">${['', ...kinds].map((e) => `<button class="fchip" type="button" data-act="ext" data-e="${esc(e)}" aria-pressed="${ext === e}">${e ? esc(e) : t('all')}</button>`).join('')}</div>` : ''}
+    <div class="hint"><span>${t('pickHint')}</span><button class="link" type="button" data-act="pickall">${picked.size ? t('pickNone') : t('pickAll')}</button><span class="spacer"></span>${
+      state!.media.length ? `<button class="link" type="button" data-act="clear" title="${esc(t('clearMediaHint'))}">${t('clearMedia')}</button>` : ''
+    }</div>
+    <div class="grid" id="media">${shown.map((x) => (isFile(x) ? fileRow(x) : tile(x))).join('')}</div>${deeperBar()}`;
+}
+
+const pickedThings = (): Thing[] => things.filter((x) => picked.has(x.id));
+
+function pickBar(): string {
+  const list = pickedThings();
+  if (!list.length) return '';
+  const total = totalOf(list, sizes);
+  const zip = live() && list.length > 1 && list.every((x) => x.kind === 'image');
+  return `<button class="btn primary big" type="button" data-act="get">${icons.download(17)}<span>${list.length === 1 ? t('getOne') : t('getMany', String(list.length))}${total ? ` · ${humanSize(total)}` : ''}</span></button>
+    ${zip ? `<label class="zip"><input type="checkbox" id="zip"${asZip ? ' checked' : ''}>${t('asZip')}</label>` : ''}
+    ${live() ? `<button class="btn soft${zip ? ' icon' : ''}" type="button" data-act="night" title="${esc(`${t('tonight')}: ${t('tonightHint')}`)}" aria-label="${esc(t('tonight'))}">${icons.moon(16)}${zip ? '' : t('tonight')}</button>` : ''}`;
+}
+
+function runningRow(d: DownloadBrief): string {
+  const [pct, action, icon] = [d.percent ?? 0, d.status === 'paused' ? 'resume' : 'pause', d.status === 'paused' ? icons.play(16) : icons.pause(16)] as const;
+  return `<div class="run" data-dl="${esc(d.id)}">${dropSvg(pct / 100, num(percent(pct)))}
+    <span class="tx"><span class="name" title="${esc(d.fileName)}">${esc(d.fileName)}</span><span class="meta">${esc(runningMeta(d))}</span></span>
+    ${d.status === 'queued' ? '' : `<button class="btn soft icon" type="button" data-act="control" data-do="${action}" title="${t(action)}" aria-label="${esc(`${t(action)}: ${d.fileName}`)}">${icon}</button>`}
+  </div>`;
+}
+
+function runningMeta(d: DownloadBrief): string {
+  if (d.status === 'paused') return [t('paused'), humanSize(d.downloaded)].filter(Boolean).join(' · ');
+  if (d.status === 'queued') return t('waiting');
+  if (d.status !== 'downloading' || !d.speed) return t('preparing');
+  return [`${humanSize(d.speed)}/s`, d.etaSeconds ? t('timeLeft', clock(d.etaSeconds)) : humanSize(d.downloaded)].join(' · ');
+}
+
+/** The live list. Rows that stay are updated in place, so the drops fill smoothly. */
+function renderRunning(): void {
+  const box = document.getElementById('running');
+  if (!box) return;
+  const list = runs?.downloads ?? [];
+  box.hidden = !list.length;
+  if (!list.length) {
+    box.innerHTML = '';
+    box.dataset.rows = '';
+    return;
+  }
+  // A row's button and place change with its state; the numbers alone don't rebuild it.
+  const rows = list.map((d) => `${d.id}:${d.status === 'paused' || d.status === 'queued' ? d.status : 'on'}`).join();
+  if (box.dataset.rows !== rows) {
+    box.dataset.rows = rows;
+    box.innerHTML = `<h2>${t('runningNow')}<span class="spacer"></span><span class="speed"></span></h2><div class="runs">${list.map(runningRow).join('')}</div><p class="muted more"></p>`;
+  }
+  for (const d of list) {
+    const row = box.querySelector<HTMLElement>(`[data-dl="${CSS.escape(d.id)}"]`);
+    if (!row) continue;
+    setLevel(row, (d.percent ?? 0) / 100);
+    row.querySelector('.num')!.textContent = percent(d.percent ?? 0);
+    row.querySelector('.meta')!.textContent = runningMeta(d);
+  }
+  box.querySelector('.speed')!.textContent = runs!.speed ? `${humanSize(runs!.speed)}/s` : '';
+  const more = runs!.total - list.length;
+  const note = box.querySelector<HTMLElement>('.more')!;
+  note.hidden = more <= 0;
+  note.textContent = more > 0 ? t('moreInApp', String(more)) : '';
+}
+
+/** The site as a source of Discover. A private window leaves no trace in ADM. */
+function sourceBar(): string {
+  if (!state?.state.features?.includes('sources') || state.private || !hostOf(state.tabUrl)) return '';
+  if (source) {
+    return `<div class="is-source"><span>${icons.check(15)}${t(source.added ? 'siteIsSource' : 'siteBuiltIn')}</span>${source.added ? `<button class="link" type="button" data-act="source">${t('teachAgain')}</button>` : ''}</div>`;
+  }
+  return `<button class="btn soft wide" type="button" data-act="source" title="${esc(t('addSiteHint'))}">${icons.search(18)}${t('addSite')}</button>`;
+}
+
+async function readSource(): Promise<void> {
+  if (!state?.state.features?.includes('sources') || state.private) return;
+  const r = await sendInternal<SourceHas>({ kind: 'sourceHas', tabId });
+  if (!r || !('source' in r)) return;
+  source = r.source;
+  const box = document.getElementById('source');
+  if (box) box.innerHTML = sourceBar();
 }
 
 function render(): void {
   if (!state) return;
-  const { connection, media, state: st } = state;
+  refreshThings();
+  const { connection, state: st } = state;
   const capturing = st.settings.captureEnabled && !st.paused;
   app.innerHTML = `
-    <header class="top">
-      <span class="tile">${prismMark(24)}</span>
-      <div class="brand"><b>Prism</b><span class="muted">${t('downloadManager')}</span></div>
-      ${chip(connection)}
-    </header>
+    <header class="top"><span class="logo">${admMark(38)}</span><div id="site-card">${siteCard()}</div></header>
     ${alertCard(connection)}
-    <section class="row glass">
+    <section class="section glass" id="media-section">${gridSection()}</section>
+    <section class="bar" id="bar">${pickBar()}</section>
+    <section class="grab">
+      <button class="btn soft" data-act="lasso" title="${esc(t('lassoHint'))}">${icons.lasso(18)}${t('lasso')}</button>
+      <button class="btn soft" data-act="collect" data-mode="links" title="${esc(t('allLinks'))}">${icons.link(18)}${t('links')}</button>
+      <button class="btn soft" data-act="collect" data-mode="images" title="${esc(t('allImages'))}">${icons.image(18)}${t('images')}</button>
+      <button class="btn soft" data-act="collect" data-mode="videos" title="${esc(t('allVideos'))}">${icons.film(18)}${t('video')}</button>
+      ${st.features?.includes('freeze') ? `<button class="btn soft wide" data-act="freeze" title="${esc(t('freezeHint'))}">${icons.snow(18)}${t('freezePage')}</button>` : ''}
+      <div class="source" id="source">${sourceBar()}</div>
+    </section>
+    <section class="section glass" id="running" hidden></section>
+    <section class="row">
       <div class="tx"><b>${t('captureDownloads')}</b><span>${
         !st.settings.captureEnabled ? t('disabledInSettings') : st.paused ? t('capturePaused') : t('matchingOpenInPrism')
       }</span></div>
@@ -117,17 +307,30 @@ function render(): void {
         st.settings.captureEnabled ? '' : 'disabled'
       } aria-label="${t('captureDownloads')}"><span></span></label>
     </section>
-    <section class="section glass" id="media-section">${mediaSection(media)}</section>
-    <section class="grab">
-      <button class="btn" data-act="collect" data-mode="links">${icons.link(18)}${t('allLinks')}</button>
-      <button class="btn" data-act="collect" data-mode="images">${icons.image(18)}${t('allImages')}</button>
-      <button class="btn" data-act="collect" data-mode="videos">${icons.film(18)}${t('allVideos')}</button>
-    </section>
     <footer class="foot">
-      <button class="btn ghost" data-act="open">${prismMark(16)}${t('openPrism')}</button>
+      ${chip(connection)}
       <span class="spacer"></span>
+      <button class="btn ghost" data-act="open">${icons.external(14)}${t('openPrism')}</button>
       <button class="btn ghost icon" data-act="options" title="${t('options')}" aria-label="${t('options')}">${icons.gear(16)}</button>
     </footer>`;
+  renderRunning();
+}
+
+/** The picks changed: the bar, and the total once the pictures' servers told their sizes. */
+function renderBar(): void {
+  const bar = document.getElementById('bar');
+  if (bar) bar.innerHTML = pickBar();
+  const all = document.querySelector('[data-act="pickall"]');
+  if (all) all.textContent = picked.size ? t('pickNone') : t('pickAll');
+  const ask = pickedThings().filter((x) => (x.kind === 'image' || isFile(x)) && !(x.url in sizes)).map((x) => x.url);
+  if (!ask.length || ask.length > 60) return;
+  for (const u of ask) sizes[u] = 0;
+  void sendInternal<Record<string, number>>({ kind: 'sizes', urls: ask }).then((r) => {
+    if (!r) return;
+    Object.assign(sizes, r);
+    const now = document.getElementById('bar');
+    if (now) now.innerHTML = pickBar();
+  });
 }
 
 async function load(): Promise<void> {
@@ -142,7 +345,13 @@ async function load(): Promise<void> {
 function renderMedia(): void {
   const section = document.getElementById('media-section');
   if (!state || !section) return render();
-  section.innerHTML = mediaSection(state.media);
+  refreshThings();
+  const at = section.querySelector('.grid')?.scrollTop ?? 0;
+  section.innerHTML = gridSection();
+  const grid = section.querySelector('.grid');
+  if (grid) grid.scrollTop = at;
+  document.getElementById('site-card')!.innerHTML = siteCard();
+  renderBar();
 }
 
 /** The page found more media, or moved on: the list follows (several arrivals, one refresh). */
@@ -152,23 +361,106 @@ function follow(): void {
   followTimer = setTimeout(async () => {
     // Not while a quality list is open: it would close under the pointer.
     if (document.activeElement instanceof HTMLSelectElement) return follow();
-    const s = await sendInternal<PopupState>({ kind: 'popupState', tabId });
+    const [s] = await Promise.all([sendInternal<PopupState>({ kind: 'popupState', tabId }), readPage()]);
     if (!s || !state) return;
     state.media = s.media;
+    if (s.tabUrl) state.tabUrl = s.tabUrl;
     renderMedia();
   }, 700);
+}
+
+async function readPage(): Promise<void> {
+  const [c, tab] = await Promise.all([sendInternal<PageContent>({ kind: 'pageContent', tabId }), api.tabs.get(tabId).catch(() => undefined)]);
+  if (c?.images) content = c;
+  tabTitle = tab?.title ?? '';
+  onPage = content.links ? offers(content.links) : [];
+  if (!looking && found?.page !== content.links?.url) found = content.links && (await keptFound(tabId, content.links.url));
+}
+
+let drawn = 0;
+async function lookBehind(): Promise<void> {
+  const page = content.links;
+  if (!page || looking) return;
+  const stop = (looking = new AbortController());
+  const tell = (f: Found) => {
+    if (stop.signal.aborted || content.links?.url !== f.page) return stop.abort();
+    found = f;
+    keepFound(tabId, f);
+    // Not while a list of formats is open, and not for every page.
+    if (document.activeElement instanceof HTMLSelectElement || Date.now() - drawn < 400) return;
+    drawn = Date.now();
+    renderMedia();
+  };
+  renderMedia();
+  await readOn(page, found, fetchPage, tell, stop.signal);
+  if (looking === stop) looking = null;
+  renderMedia();
+}
+
+/** Once a second while the popup is open; an app without the list isn't asked again. */
+async function watchRunning(): Promise<void> {
+  runs = (await sendInternal<RunningResult>({ kind: 'running' })) ?? null;
+  renderRunning();
+  setTimeout(() => void watchRunning(), runs?.supported ? 1000 : 5000);
 }
 
 async function refreshStatus(): Promise<void> {
   const c = await sendInternal<ConnectionInfo>({ kind: 'refreshStatus' });
   if (c && state) {
+    const same = JSON.stringify(state.connection) === JSON.stringify(c);
     state.connection = c;
-    render();
+    if (!same) render();
   }
 }
 
+async function getThings(list: Thing[], start: StartWhen, zip = false): Promise<ActionResult | undefined> {
+  const r = await sendInternal<ActionResult>({ kind: 'getPicked', tabId, items: list.map((x) => x.pick), start, ...(zip ? { zip } : {}) });
+  if (r?.ok) toast(start === 'night' ? t('tonightOk') : r.count === 1 ? t('sentOne') : t('sentMany', String(r.count ?? list.length)));
+  return r;
+}
+
+/** Picking and filtering: nothing is sent, so nothing waits. */
+function local(el: HTMLElement): boolean {
+  switch (el.dataset.act) {
+    case 'pick': {
+      const box = el.closest<HTMLElement>('.thing')!;
+      const id = box.dataset.id!;
+      if (!picked.delete(id)) picked.add(id);
+      box.classList.toggle('on', picked.has(id));
+      el.setAttribute('aria-pressed', String(picked.has(id)));
+      renderBar();
+      return true;
+    }
+    case 'pickall':
+      if (picked.size) picked.clear();
+      else shownThings().forEach((x) => picked.add(x.id));
+      renderMedia();
+      return true;
+    case 'deeper':
+      void lookBehind();
+      return true;
+    case 'stoplooking':
+      looking?.abort();
+      looking = null;
+      renderMedia();
+      return true;
+    case 'ext':
+      ext = el.dataset.e!;
+      renderMedia();
+      document.querySelector<HTMLElement>(`[data-e="${CSS.escape(ext)}"]`)?.focus();
+      return true;
+    case 'filter':
+      filter = el.dataset.f as typeof filter;
+      filtered = true;
+      renderMedia();
+      document.querySelector<HTMLElement>(`[data-f="${filter}"]`)?.focus();
+      return true;
+  }
+  return false;
+}
+
 async function act(el: HTMLElement): Promise<void> {
-  if (busy) return;
+  if (busy || local(el)) return;
   const a = el.dataset.act;
   if (a === 'options') {
     await api.runtime.openOptionsPage();
@@ -182,6 +474,39 @@ async function act(el: HTMLElement): Promise<void> {
       case 'media':
         r = await sendInternal<ActionResult>({ kind: 'downloadMedia', tabId, key: el.dataset.key! });
         if (r?.ok) toast(t('sentToPrism'));
+        break;
+      case 'one': {
+        const x = things.find((y) => y.id === el.closest<HTMLElement>('.thing')?.dataset.id);
+        if (x) r = await getThings([x], 'now');
+        break;
+      }
+      case 'get':
+      case 'night': {
+        const list = pickedThings();
+        r = await getThings(list, a === 'night' ? 'night' : 'now', asZip && list.length > 1 && list.every((x) => x.kind === 'image'));
+        if (r?.ok) {
+          picked.clear();
+          renderMedia();
+        }
+        break;
+      }
+      case 'control':
+        r = await sendInternal<ActionResult>({ kind: 'downloadControl', id: el.closest<HTMLElement>('.run')!.dataset.dl!, action: el.dataset.do as DownloadAction });
+        runs = (await sendInternal<RunningResult>({ kind: 'running' })) ?? runs;
+        renderRunning();
+        break;
+      case 'lasso':
+        r = await sendInternal<ActionResult>({ kind: 'lasso', tabId });
+        if (r?.ok) window.close();
+        break;
+      case 'freeze':
+        toast(t('freezing'));
+        r = await sendInternal<ActionResult>({ kind: 'freeze', tabId });
+        if (r?.ok) toast(t('sentToPrism'));
+        break;
+      case 'source':
+        r = await sendInternal<ActionResult>({ kind: 'sourceStart', tabId });
+        if (r?.ok) window.close();
         break;
       case 'clear':
         r = await sendInternal<ActionResult>({ kind: 'clearMedia', tabId });
@@ -228,6 +553,15 @@ app.addEventListener('change', async (e) => {
     renderMedia();
     return;
   }
+  if (t.id === 'zip') {
+    asZip = t.checked;
+    return;
+  }
+  if (t.id === 'site') {
+    await sendInternal({ kind: 'setSite', host: hostOf(state?.tabUrl), on: t.checked });
+    await load();
+    return;
+  }
   if (t.id === 'capture') {
     await sendInternal({ kind: 'setPaused', paused: !t.checked });
     await load();
@@ -254,5 +588,6 @@ onLanguageChange(() => {
     tabId = tab?.id ?? -1;
   }
   await load();
-  await refreshStatus();
+  await Promise.all([readPage().then(renderMedia), refreshStatus(), readSource()]);
+  void watchRunning();
 })();

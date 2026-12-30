@@ -23,10 +23,15 @@ const VideoWindow = lazy(() => import("./windows/VideoWindow"));
 const TorrentWindow = lazy(() => import("./windows/TorrentWindow"));
 const ModelWindow = lazy(() => import("./windows/ModelWindow"));
 const ToolsWindow = lazy(() => import("./windows/ToolsWindow"));
+const FindWindow = lazy(() => import("./windows/FindWindow"));
+const WheelWindow = lazy(() => import("./windows/WheelWindow"));
+const PhoneWindow = lazy(() => import("./windows/PhoneWindow"));
+const FollowWindow = lazy(() => import("./windows/FollowWindow"));
 const SendWindow = lazy(() => import("./windows/SendWindow"));
 const CompleteWindow = lazy(() => import("./windows/CompleteWindow"));
 const DetailsWindow = lazy(() => import("./windows/DetailsWindow"));
 const MiniWindow = lazy(() => import("./windows/MiniWindow"));
+const ConnectWindow = lazy(() => import("./windows/ConnectWindow"));
 const DropzoneWindow = lazy(() => import("./windows/DropzoneWindow"));
 
 function View({ route }: { route: Route }) {
@@ -49,6 +54,14 @@ function View({ route }: { route: Route }) {
       return <ModelWindow source={route.source} />;
     case "tools":
       return <ToolsWindow request={route.request} />;
+    case "find":
+      return <FindWindow />;
+    case "follow":
+      return <FollowWindow />;
+    case "wheel":
+      return <WheelWindow />;
+    case "phone":
+      return <PhoneWindow />;
     case "send":
       return <SendWindow route={{ paths: route.paths }} />;
     case "complete":
@@ -59,6 +72,8 @@ function View({ route }: { route: Route }) {
       return <DetailsWindow id={route.id} simple />;
     case "mini":
       return <MiniWindow />;
+    case "connect":
+      return <ConnectWindow browser={route.id} />;
     case "dropzone":
       return <DropzoneWindow />;
   }

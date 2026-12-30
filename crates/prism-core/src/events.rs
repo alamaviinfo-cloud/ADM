@@ -133,6 +133,12 @@ pub enum CoreEvent {
     ZipProgress(ZipProgress),
     BatchRequested(BatchInfo),
     VideoRequested(VideoCapture),
+    /// A file being made searchable: its state or progress.
+    SpeechJob(crate::transcripts::SpeechJob),
+    /// "From your phone" was changed, or a link came in.
+    PhoneChanged(Box<crate::phone::PhoneState>),
+    FollowsChanged(Vec<crate::follow::Follow>),
+    TopicsChanged(Vec<crate::hub::topics::TopicInfo>),
     /// A download finished (UI shows the completion dialog / notification).
     Completed(DownloadItem),
     Failed(DownloadItem),
@@ -174,6 +180,12 @@ pub enum CoreEvent {
     OpenModel {
         source: String,
     },
+    /// These add-ons, by name, were switched off because they were found to be harmful.
+    AddonsBlocked(Vec<String>),
+    /// A link to an add-on: show what it is instead of downloading it.
+    AddonLink {
+        url: String,
+    },
     ClipboardUrls(Vec<String>),
     Grabber {
         project_id: String,
@@ -184,8 +196,18 @@ pub enum CoreEvent {
         downloaded: u64,
         total: Option<u64>,
     },
+    /// The player's engine is being installed.
+    PlayerInstall {
+        step: crate::play::InstallStep,
+        done: u64,
+        total: u64,
+    },
     /// A Tools job (convert, make smaller, ZIP) was added or changed.
     MediaJob(crate::media::MediaJob),
+    /// Show a download's file in its folder (asked for in the browser extension).
+    Reveal {
+        id: String,
+    },
     /// Ask the shell to bring the main window forward (second instance, tray, ...).
     ShowMain,
     /// The app should exit (post action "exit").

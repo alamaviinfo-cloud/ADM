@@ -25,6 +25,12 @@ import type {
 /** Sidebar selection: a category, a status group, a queue, a grabber project or trash. */
 export type View =
   | { kind: "all" }
+  /** "Discover": works in open archives, not downloads. */
+  | { kind: "hub" }
+  /** Installed add-ons. */
+  | { kind: "addons" }
+  /** The pages of an add-on. */
+  | { kind: "addon"; id: string }
   | { kind: "category"; id: string }
   | { kind: "status"; id: "unfinished" | "finished" | "active" | "failed" }
   | { kind: "queue"; id: string }
@@ -352,6 +358,7 @@ export function playSound(kind: string, completeSound?: string) {
 /** Items visible in the current view, filtered by search and sorted. */
 export function visibleItems(st: AppState): DownloadItem[] {
   const { view, search, sort } = st;
+  if (view.kind === "hub" || view.kind === "addons" || view.kind === "addon") return [];
   const q = search.trim().toLowerCase();
   const all = Object.values(st.items);
   const filtered = all.filter((i) => {

@@ -19,6 +19,7 @@ import type {
   Settings,
   Statistics,
   SniffedStream,
+  SpeechJob,
   StartMode,
   VideoCapture,
   ZipFile,
@@ -216,6 +217,88 @@ export const api = {
   openVideoUrl: (url: string) => invoke<VideoCapture>("open_video_url", { url }),
   probeVideo: (url: string) => invoke<VideoProbe>("probe_video", { url }),
   confirmVideo: (decision: VideoDecision) => invoke<number>("confirm_video", { decision }),
+  confirmPictures: (decision: PicturesDecision) => invoke<number>("confirm_pictures", { decision }),
+  speechStatus: () => invoke<SpeechStatus>("speech_status"),
+  speechJobs: () => invoke<SpeechJob[]>("speech_jobs"),
+  /** Listens to files in the background; returns how many were taken. */
+  makeSearchable: (paths: string[]) => invoke<number>("make_searchable", { paths }),
+  speechCancel: (path: string) => invoke<void>("speech_cancel", { path }),
+  unsearchedFiles: () => invoke<string[]>("unsearched_files"),
+  searchableFiles: () => invoke<SearchableFile[]>("searchable_files"),
+  spokenLines: (id: string) => invoke<SpokenLine[]>("spoken_lines", { id }),
+  searchSpoken: (query: string) => invoke<SpokenHit[]>("search_spoken", { query }),
+  forgetTranscript: (id: string) => invoke<void>("forget_transcript", { id }),
+  saveSubtitles: (id: string) => invoke<string>("save_subtitles", { id }),
+  saveSpokenClip: (id: string, start: number, end: number) => invoke<string>("save_spoken_clip", { id, start, end }),
+  /** The file's path, which the player may read from now on. */
+  spokenMedia: (id: string) => invoke<string>("spoken_media", { id }),
+  follows: () => invoke<Follow[]>("follows"),
+  /** Discover (prism-core `hub`): free works in open archives. */
+  hubSources: () => invoke<HubSource[]>("hub_sources"),
+  hubSearch: (source: string, kind: HubKind, query: string, page: number, system?: HubSystem) => invoke<HubFound[]>("hub_search", { source, kind, query, page, system }),
+  hubFiles: (found: HubFound) => invoke<HubOpened>("hub_files", { found }),
+  hubDownload: (found: HubFound, files: HubFile[], mode?: StartMode) => invoke<number>("hub_download", { found, files, mode }),
+  hubCheckSource: (input: string) => invoke<HubChecked>("hub_check_source", { input }),
+  hubTrySource: (recipe: string, words: string) => invoke<HubTried>("hub_try_source", { recipe, words }),
+  hubRecipe: (id: string) => invoke<string>("hub_recipe", { id }),
+  hubExportSources: (path: string) => invoke<void>("hub_export_sources", { path }),
+  hubReadSources: (path: string) => invoke<HubOffered[]>("hub_read_sources", { path }),
+  hubAddSource: (recipe: string) => invoke<void>("hub_add_source", { recipe }),
+  hubRemoveSource: (id: string) => invoke<void>("hub_remove_source", { id }),
+  hubSetSource: (id: string, on: boolean) => invoke<void>("hub_set_source", { id, on }),
+  /** The film player (prism-core `play`). `look` also asks VideoLAN for the newest version. */
+  playerInfo: (look: boolean) => invoke<PlayerInfo>("player_info", { look }),
+  /** Installs or updates it (progress: `playerInstall` events) and returns the version. */
+  playerInstall: () => invoke<string>("player_install"),
+  playerRemove: () => invoke<void>("player_remove"),
+  /** Opens a film, also one that still comes. Rejects with `player-missing` when there is no player; the main window then offers it. */
+  watch: (id: string, page: { lang: string; rtl: boolean; motion: boolean; texts: Record<string, string> }) => invoke<void>("watch", { id, page }),
+  /** The film the player is to be offered for, once. */
+  playerOfferWaiting: () => invoke<string | null>("player_offer_waiting"),
+  /** Followed topics (prism-core `hub/topics.rs`). */
+  hubTopics: () => invoke<HubTopic[]>("hub_topics"),
+  hubFollowTopic: (request: { words: string; kind: HubKind; commercial: boolean; perDay: number; maxBytes: number }) => invoke<HubTopic>("hub_follow_topic", { request }),
+  hubChangeTopic: (id: string, change: { paused?: boolean; perDay?: number; maxBytes?: number }) => invoke<void>("hub_change_topic", { id, change }),
+  hubUnfollowTopic: (id: string) => invoke<void>("hub_unfollow_topic", { id }),
+  hubCheckTopic: (id: string) => invoke<{ taken: number; waiting: number }>("hub_check_topic", { id }),
+  hubTakeWaiting: (id: string, key: string) => invoke<void>("hub_take_waiting", { id, key }),
+  hubDropWaiting: (id: string, key: string) => invoke<void>("hub_drop_waiting", { id, key }),
+  /** Add-ons (prism-core `addons`). */
+  addons: () => invoke<AddonInfo[]>("addons"),
+  /** A clicked link to an add-on that wasn't shown yet. */
+  addonLinkWaiting: () => invoke<string | null>("addon_link_waiting"),
+  addonOfferLink: (url: string) => invoke<AddonOffer>("addon_offer_link", { url }),
+  addonOfferFile: (path: string) => invoke<AddonOffer>("addon_offer_file", { path }),
+  addonOfferFolder: (path: string) => invoke<AddonOffer>("addon_offer_folder", { path }),
+  /** The community's list; `anew` asks for it even when the last one is from today. */
+  addonList: (anew: boolean) => invoke<Community>("addon_list", { anew }),
+  /** The same from the last good list, at once. */
+  addonListKept: () => invoke<Community>("addon_list_kept"),
+  addonOfferListed: (id: string) => invoke<AddonOffer>("addon_offer_listed", { id }),
+  addonOfferUpdate: (id: string) => invoke<AddonOffer>("addon_offer_update", { id }),
+  /** Looks at most once a day; `addons` tells what was found. */
+  addonLookForUpdates: () => invoke<void>("addon_look_for_updates"),
+  addonInstall: (draft: string) => invoke<AddonInfo>("addon_install", { draft }),
+  addonSet: (id: string, on: boolean) => invoke<void>("addon_set", { id, on }),
+  /** Only the settings named here change. */
+  addonConfigure: (id: string, values: Record<string, string | boolean>) => invoke<void>("addon_configure", { id, values }),
+  /** What is on a page of an add-on in this state. */
+  addonScreen: (id: string, screen: string, state: PageState) => invoke<AddonPart[]>("addon_screen", { id, screen, state }),
+  addonRemove: (id: string) => invoke<void>("addon_remove", { id }),
+  addonLog: (id: string) => invoke<AddonLogLine[]>("addon_log", { id }),
+  addonPackFolder: (folder: string, to: string) => invoke<void>("addon_pack_folder", { folder, to }),
+  /** Packs an own source; returns the sites of its pictures that were added to its card. */
+  addonPackSource: (source: string, card: { name: string; author: string; about: string }, sure: boolean, to: string) => invoke<string[]>("addon_pack_source", { source, card, sure, to }),
+  phone: () => invoke<PhoneState>("phone"),
+  setPhone: (setup: PhoneSetup) => invoke<PhoneState>("set_phone", { setup }),
+  clearPhoneLinks: () => invoke<void>("clear_phone_links"),
+  /** The page at this address as one file (`page-needs-browser`: only a browser shows it). */
+  freezePage: (url: string) => invoke<DownloadItem>("freeze_page", { url }),
+  follow: (request: { url: string; choice: unknown; saveDir?: string; latest: number }) => invoke<Follow>("follow", { request }),
+  unfollow: (id: string) => invoke<void>("unfollow", { id }),
+  pauseFollow: (id: string, paused: boolean) => invoke<void>("pause_follow", { id, paused }),
+  /** Looks at a channel now; returns how many videos were new. */
+  checkFollow: (id: string) => invoke<number>("check_follow", { id }),
   /** A video's subtitles on their own, as a small download (#435). */
   addSubtitles: (args: { url: string; fileName: string; referer?: string; saveDir?: string }) => invoke<number>("add_subtitles", { args }),
   /** Whether the video window's file is already in its folder (no folder: the category's). */
@@ -289,6 +372,8 @@ export const api = {
   /** Shows a file selected in its folder. */
   openPath: (path: string) => invoke<void>("open_path", { path }),
   /** A newer Prism release, or null when up to date. */
+  /** The page of ADM's releases, or null where this ADM has no updates. */
+  updateSource: () => invoke<string | null>("update_source"),
   checkUpdate: () => invoke<UpdateInfo | null>("check_update"),
   /** Downloads, installs and restarts into the update (progress: `update-progress` events). */
   installUpdate: () => invoke<void>("install_update"),
@@ -296,6 +381,10 @@ export const api = {
   extensionFolder: (firefox: boolean) => invoke<string | null>("extension_folder", { firefox }),
   /** Starts (or focuses) the browser. It can't be sent to `chrome://extensions` directly. */
   openBrowser: (browser: string) => invoke<void>("open_browser", { browser }),
+  /** Opens the browser's extensions page; false when only the browser could be opened. */
+  openExtensionsPage: (browser: string) => invoke<boolean>("open_extensions_page", { browser }),
+  /** From a `dragstart`: hands the unpacked extension to the system as the dragged thing. */
+  startExtensionDrag: () => invoke<void>("start_extension_drag"),
   /** Prism's Chrome Web Store page in that browser (the default browser if it can't start). */
   openExtensionStore: (browser: string) => invoke<void>("open_extension_store", { browser }),
   /** Linux: a sound through the system's player (see NATIVE_SOUNDS). */
@@ -346,10 +435,12 @@ export const api = {
 
   openDetails: (id: string) => invoke<void>("open_details", { id }),
   openWindow: (kind: string, id?: string) => invoke<void>("open_window", { kind, id }),
+  /** The wheel, around the calling window (the drop zone). */
+  openWheel: () => invoke<void>("open_wheel"),
+  hideWheel: () => invoke<void>("hide_wheel"),
   toggleMini: () => invoke<boolean>("toggle_mini"),
   /** Closes the calling window for good (hidden first on macOS, #233). */
   disposeWindow: () => invoke<void>("dispose_window"),
-  toggleDropzone: () => invoke<boolean>("toggle_dropzone"),
   showMain: () => invoke<void>("show_main"),
   mainWindowStartsVisible: () => invoke<boolean>("main_window_starts_visible"),
   appRunId: () => invoke<number>("app_run_id"),
@@ -492,7 +583,359 @@ export interface PlaylistInfo {
 }
 
 /** Raw `prism_video::Probe` (internally tagged by `kind`). */
-export type VideoProbe = VideoInfo | PlaylistInfo;
+export type VideoProbe = VideoInfo | PlaylistInfo | GalleryInfo;
+
+export interface GalleryEntry {
+  url: string;
+  fileName: string;
+  thumbnail?: string | null;
+  video: boolean;
+  width?: number | null;
+  height?: number | null;
+}
+
+/** The pictures of a post, album, board or profile. */
+export interface GalleryInfo {
+  kind: "gallery";
+  title?: string | null;
+  uploader?: string | null;
+  webpageUrl?: string | null;
+  entries: GalleryEntry[];
+  /** The page has more than these. */
+  more: boolean;
+}
+
+export interface PicturesDecision {
+  captureId: string;
+  pageUrl: string;
+  title: string;
+  entries: Pick<GalleryEntry, "url" | "fileName" | "video">[];
+  saveDir?: string;
+  ownFolder: boolean;
+  mode: StartMode;
+}
+
+/** The speech recognizer ("Search inside videos"). */
+export interface SpeechStatus {
+  ready: boolean;
+  downloadBytes: number;
+}
+export interface SearchableFile {
+  id: string;
+  itemId?: string | null;
+  path: string;
+  title: string;
+  language: string;
+  duration: number;
+  createdAt: number;
+  missing: boolean;
+}
+export interface SpokenLine {
+  start: number;
+  end: number;
+  text: string;
+}
+export interface SpokenHit extends SpokenLine {
+  /** The file it's in. */
+  id: string;
+  n: number;
+}
+
+export type HubKind = "video" | "picture" | "audio" | "document" | "program";
+/** The computers and phones programs are looked for. */
+export type HubSystem = "mac" | "windows" | "linux" | "android";
+export interface HubSource {
+  id: string;
+  name: string;
+  home: string;
+  /** The only sites it asks. */
+  hosts: string[];
+  kinds: HubKind[];
+  /** What it has programs for. */
+  systems: HubSystem[];
+  on: boolean;
+  /** Added by the user. */
+  added: boolean;
+  /** Its search with `{query}`, to open in the browser: the site lets no programs in. */
+  browser?: string;
+  /** Its results are read from web pages. */
+  page?: boolean;
+  /** Its results aren't where they were any more. */
+  changed?: boolean;
+  /** The add-on it is, by its id. */
+  addon?: string;
+}
+/** What a licence allows; `null`: it doesn't say. */
+export interface HubLicense {
+  name: string;
+  url: string;
+  commercial: boolean | null;
+  changes: boolean | null;
+  credit: boolean | null;
+}
+/** A work a source found: `file` is the file itself, `files` the address of its list of files. */
+export interface HubFound {
+  source: string;
+  /** What an add-on calls it. */
+  id?: string;
+  kind: HubKind;
+  title: string;
+  by: string;
+  year: string;
+  license: HubLicense | null;
+  thumb: string;
+  page: string;
+  file: string;
+  files: string;
+  fileName: string;
+  size?: number | null;
+  seconds?: number | null;
+  width?: number | null;
+  height?: number | null;
+  /** What it is, in a sentence. */
+  note?: string;
+  /** Of a program. */
+  version?: string;
+  system?: string;
+  /** The files that came with it. */
+  own?: HubFile[];
+}
+/** A new work of a followed topic that didn't download by itself. */
+export interface HubTopicWaiting {
+  key: string;
+  why: "count" | "size" | "unknown" | "name" | "files" | "silent";
+  found: HubFound;
+}
+export interface HubTopic {
+  id: string;
+  words: string;
+  kind: HubKind;
+  commercial: boolean;
+  perDay: number;
+  /** 0: any size. */
+  maxBytes: number;
+  paused: boolean;
+  looking: boolean;
+  checkedAt?: number | null;
+  taken: number;
+  lastTitle?: string | null;
+  waiting: HubTopicWaiting[];
+  /** `blind`: it can't tell what is new. */
+  sources: { id: string; name: string; state: "new" | "on" | "blind" | "silent" }[];
+}
+/** A work opened: its files, and what its source only says now. */
+export interface HubOpened {
+  files: HubFile[];
+  license: HubLicense | null;
+  by: string;
+  note: string;
+  page: string;
+}
+export interface HubFile {
+  name: string;
+  url: string;
+  size?: number | null;
+  seconds?: number | null;
+  height?: number | null;
+  original: boolean;
+  best: boolean;
+  /** "sha256:…": the download is checked against it. */
+  checksum?: string;
+  /** What a program's file is for, if known. */
+  system?: string;
+  arch?: string;
+  /** Its server only gives it to browsers. */
+  browser?: boolean;
+}
+/** A source read from its text, before it is added. */
+export interface HubOffered {
+  source: HubSource;
+  recipe: string;
+}
+export interface HubChoice {
+  name: string;
+  url: string;
+}
+export interface HubField {
+  /** As a recipe writes it: `bibjson.author.0.name`. */
+  path: string;
+  example: string;
+}
+/** A list in a site's answer that may be its results. */
+export interface HubListed {
+  path: string;
+  count: number;
+  fields: HubField[];
+}
+/** An answer nobody described yet. */
+export interface HubSample {
+  id: string;
+  name: string;
+  home: string;
+  host: string;
+  url: string;
+  lists: HubListed[];
+}
+/** A source learned from a site's pages: what it finds there. */
+export interface HubLearned extends HubOffered {
+  examples: string[];
+  /** Whether the works that were looked at have files. */
+  files: boolean;
+  /** Only the list on one page. */
+  local: boolean;
+  /** It changes a source that is there already. */
+  again: boolean;
+}
+/** What a pasted address or text turned out to be. */
+export type HubChecked = { step: "lists"; offers: HubLearned[] } | ({ step: "ready" | "known" } & HubOffered) | { step: "choose"; choices: HubChoice[] } | ({ step: "map" } & HubSample);
+export interface HubTried {
+  found: HubFound[];
+  /** Results in the answer, readable or not. */
+  seen: number;
+  /** Files of the first work that has any. */
+  files: number;
+  /** What the answer looks like, to choose again what is what. */
+  lists: HubListed[];
+}
+
+/** Where an add-on came from. */
+export interface PlayerInfo {
+  /** Whether there is a player for this computer. */
+  supported: boolean;
+  installed: string | null;
+  newest: string | null;
+  /** What has to be downloaded. */
+  bytes: number;
+  onDisk: number;
+  installing: boolean;
+}
+export type AddonOrigin = { from: "link"; url: string } | { from: "file" } | { from: "list" } | { from: "folder"; path: string };
+export interface AddonInfo {
+  id: string;
+  name: string;
+  version: string;
+  author: string;
+  home: string;
+  license: string;
+  /** What it does, by language. */
+  about: Record<string, string>;
+  /** The only sites it can ask. */
+  hosts: string[];
+  kinds: HubKind[];
+  /** It has code of its own, not only a recipe. */
+  coded: boolean;
+  on: boolean;
+  origin: AddonOrigin;
+  icon: boolean;
+  /** Its own pages. */
+  screens: { id: string; title: Record<string, string> }[];
+  settings: AddonSetting[];
+  runs: boolean;
+  /** Why it didn't work the last time, or nothing. */
+  trouble: string;
+  /** The newer version there is where it came from. */
+  update: string | null;
+  /** Why it was found to be harmful, by language; it stays off then. */
+  blocked: Record<string, string> | null;
+}
+/** An add-on of the community's list. */
+export interface ListedAddon {
+  id: string;
+  name: string;
+  version: string;
+  author: string;
+  home: string;
+  about: Record<string, string>;
+  hosts: string[];
+  kinds: HubKind[];
+}
+export interface Community {
+  /** Whether there is a list at all. */
+  there: boolean;
+  addons: ListedAddon[];
+  /** Why the newest list couldn't be had, or nothing; the last good one is shown then. */
+  wrong: string;
+}
+/** An add-on that was read but not installed yet. */
+export interface AddonOffer {
+  draft: string;
+  addon: AddonInfo;
+  replaces: { name: string; author: string; version: string; origin: AddonOrigin; samePlace: boolean; newHosts: string[] } | null;
+  /** Somebody of the community has looked at this very package. */
+  lookedAt: boolean;
+}
+export interface AddonSetting {
+  id: string;
+  type: "text" | "choice" | "switch" | "secret";
+  label: Record<string, string>;
+  options?: string[];
+  /** Of a secret only whether there is one. */
+  value: string | boolean;
+}
+/** What a page of an add-on remembers; only the add-on knows what it means. */
+export type PageState = Record<string, unknown>;
+export type AddonItem = { is: "work"; work: HubFound } | { is: "way"; title: string; note: string; thumb: string; state: PageState };
+export type AddonPart =
+  | { type: "heading" | "text"; text: string }
+  | { type: "search"; id: string; label: string; state: PageState }
+  | { type: "choice"; id: string; label: string; options: { id: string; label: string }[]; state: PageState }
+  | { type: "button"; label: string; state: PageState }
+  | { type: "list" | "grid"; items: AddonItem[] }
+  | { type: "link"; text: string; url: string };
+export interface AddonLogLine {
+  at: number;
+  kind: "log" | "request" | "error";
+  text: string;
+}
+
+/** A link sent from the phone. */
+export interface PhoneLink {
+  id: string;
+  url: string;
+  as: string;
+  title?: string | null;
+  at: number;
+  state: "received" | "done" | "failed";
+  error?: string | null;
+  downloads: string[];
+}
+
+/** "From your phone" (prism-core `phone.rs`). */
+export interface PhoneState {
+  enabled: boolean;
+  /** Whether the address of the phone's page is known. */
+  ready: boolean;
+  online: boolean;
+  /** Own servers; "" = the ones the app came with. */
+  relay: string;
+  page: string;
+  link?: string | null;
+  qr?: { size: number; path: string } | null;
+  links: PhoneLink[];
+}
+
+export interface PhoneSetup {
+  enabled?: boolean;
+  relay?: string;
+  page?: string;
+  newCode?: boolean;
+}
+
+export interface Follow {
+  id: string;
+  url: string;
+  title: string;
+  thumbnail?: string | null;
+  choice: unknown;
+  saveDir?: string | null;
+  paused: boolean;
+  addedAt: number;
+  checkedAt?: number | null;
+  lastNewAt?: number | null;
+  taken: number;
+  lastTitle?: string | null;
+  error?: string | null;
+}
 
 /** Partial `prism_video::OutputOptions`; missing fields use the video settings. */
 export interface VideoOutputOptions {

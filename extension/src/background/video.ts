@@ -1,10 +1,11 @@
-import { t } from '../shared/i18n';
+import { getLanguage, t } from '../shared/i18n';
 /** Floating video button + popup media actions. */
 import type { NativeError } from '../shared/correlator';
-import { type ElementSource, type MediaItem, elementMedia, mediaDetail, mediaLabel, visibleMedia } from '../shared/media';
-import type { VideoOption, VideoOptionsResult } from '../shared/messages';
-import type { VideoRequest, VideoStream } from '../shared/protocol';
+import { type ElementSource, type MediaItem, elementMedia, groupStreams, mediaDetail, mediaLabel, visibleMedia } from '../shared/media';
+import type { Glance, VideoOption, VideoOptionsResult } from '../shared/messages';
+import type { StartWhen, VideoPart, VideoRequest, VideoStream } from '../shared/protocol';
 import { isExcluded, isVideoSite, locksAccount } from '../shared/rules';
+import { activeSettings } from '../shared/settings';
 import { variantOptions } from '../shared/variants';
 import { bestTitle } from '../shared/titles';
 import { actionTimeout, cookieHeaderFor, tabInfo, userAgent } from './context';
@@ -95,7 +96,7 @@ export async function videoOptions(
 ): Promise<VideoOptionsResult> {
   const st = await getState();
   // "Never capture on these sites" covers the video button too: no yt-dlp, no manifests, no cookies.
-  if (isExcluded([msg.pageUrl, msg.postUrl, tab?.url], st.settings.excludedSites)) {
+  if (isExcluded([msg.pageUrl, msg.postUrl, tab?.url], activeSettings(st).excludedSites)) {
     return { source: 'sniffed', options: [], notice: t('videoSiteExcluded') };
   }
   let notice: string | undefined;
@@ -140,7 +141,32 @@ export async function videoOptions(
   return { source: 'sniffed', options, ...(notice ? { notice } : {}) };
 }
 
-export async function sendVideo(pageUrl: string, title: string, option: VideoOption, tab: chrome.tabs.Tab | undefined): Promise<void> {
+/**
+ * What the drop shows while the pointer is over a video. Nothing leaves the browser for it: no
+ * page is read, no manifest, no cookies (see `videoOptions`, which waits for a click).
+ */
+export async function glance(msg: { pageUrl: string; postUrl?: string; sources?: ElementSource[] }, tab: chrome.tabs.Tab | undefined): Promise<Glance> {
+  const st = await getState();
+  const media = tab?.id !== undefined ? visibleMedia(await getTabMedia(tab.id)) : [];
+  const families = groupStreams(media);
+  const own = elementMedia(msg.sources ?? [], media, msg.pageUrl)[0];
+  // Nothing of its own to hand over (a blob: player): the tab's stream, when there's no doubt which.
+  const best = own ?? (families.length === 1 ? families[0]!.primary : undefined);
+  return {
+    count: families.length,
+    site: isVideoSite(msg.postUrl ?? msg.pageUrl, st.settings.videoSites),
+    parts: !!st.features?.includes('parts'),
+    ...(best ? { best: option(best, own ? 'element' : 'stream') } : {}),
+  };
+}
+
+export interface VideoExtras {
+  part?: VideoPart;
+  subtitles?: boolean;
+  start?: StartWhen;
+}
+
+export async function sendVideo(pageUrl: string, title: string, option: VideoOption, tab: chrome.tabs.Tab | undefined, extras: VideoExtras = {}): Promise<void> {
   const incognito = !!tab?.incognito;
   const msg: VideoRequest = option.formatId
     ? {
@@ -153,6 +179,9 @@ export async function sendVideo(pageUrl: string, title: string, option: VideoOpt
         cookies: await cookieHeaderFor(pageUrl, incognito),
         userAgent: userAgent(),
         incognito,
+        ...(extras.start ? { start: extras.start } : {}),
+        ...(extras.part ? { part: extras.part } : {}),
+        ...(extras.subtitles ? { subtitles: true, lang: getLanguage() } : {}),
       }
     : {
         type: 'video',
@@ -162,17 +191,18 @@ export async function sendVideo(pageUrl: string, title: string, option: VideoOpt
         cookies: option.stream ? await cookieHeaderFor(option.stream.url, incognito) : '',
         userAgent: userAgent(),
         incognito,
+        ...(extras.start ? { start: extras.start } : {}),
       };
   const reply = await native.request(msg, { timeoutMs: actionTimeout() });
   if (reply.accepted === false) throw new Error(t('videoDeclined'));
 }
 
 /** Popup "Download" on a sniffed media item. */
-export async function downloadMedia(tabId: number, key: string): Promise<void> {
+export async function downloadMedia(tabId: number, key: string, start?: StartWhen): Promise<void> {
   const tab = await tabInfo(tabId);
   const m = (await getTabMedia(tabId)).find((x) => x.key === key);
   if (!m) throw new Error(t('mediaGone'));
   // The tab's title without "(3) " and " | Facebook"; the stream's name when the tab names only the site (#321).
   const title = bestTitle(tab?.title, m.name) || tab?.title || m.name;
-  await sendVideo(tab?.url ?? m.frameUrl ?? '', title, { id: `s:${m.key}`, label: mediaLabel(m), group: 'stream', stream: streamOf(m) }, tab);
+  await sendVideo(tab?.url ?? m.frameUrl ?? '', title, { id: `s:${m.key}`, label: mediaLabel(m), group: 'stream', stream: streamOf(m) }, tab, start ? { start } : {});
 }

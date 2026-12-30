@@ -76,7 +76,7 @@ fn finished(app: &AppHandle, t: &TransferInfo) {
     let _ = app
         .notification()
         .builder()
-        .title("Prism Send")
+        .title("ADM Send")
         .body(summary(t))
         .show();
 }
@@ -122,12 +122,12 @@ fn on_event(app: &AppHandle, e: SendEvent) {
     let _ = app.emit_to("send", "send-event", &e);
 }
 
-/// Tests (e2e): `PRISM_SEND_LOOPBACK=1` listens on 127.0.0.1 only and doesn't announce;
-/// `PRISM_SEND_PORT` picks the port.
+/// Tests (e2e): `ADM_SEND_LOOPBACK=1` listens on 127.0.0.1 only and doesn't announce;
+/// `ADM_SEND_PORT` picks the port.
 fn config(core: &Core) -> SendConfig {
     let s = core.settings();
-    let loopback = std::env::var("PRISM_SEND_LOOPBACK").is_ok_and(|v| v == "1");
-    let port = std::env::var("PRISM_SEND_PORT")
+    let loopback = std::env::var("ADM_SEND_LOOPBACK").is_ok_and(|v| v == "1");
+    let port = std::env::var("ADM_SEND_PORT")
         .ok()
         .and_then(|p| p.parse().ok())
         .unwrap_or(prism_send::proto::DEFAULT_PORT);

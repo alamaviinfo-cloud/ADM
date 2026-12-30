@@ -339,6 +339,7 @@
 .bconnect__pick { display: flex; flex-wrap: wrap; gap: 6px; }
 .bconnect__manual { display: grid; gap: 8px; justify-items: start; padding-top: 4px; border-top: 1px solid var(--divider); }
 .bconnect__manual .bsteps { justify-self: stretch; }
+.bconnect__manual--only { padding-top: 0; border-top: 0; }
 .bchip {
   display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 12px; border-radius: var(--radius-full);
   background: var(--control-bg); border: 1px solid var(--control-border); color: var(--text-secondary); font-size: 12.5px; font-weight: 500;
@@ -382,7 +383,7 @@
 }
 .bstatus--ok { background: rgb(var(--success-rgb) / 0.12); box-shadow: inset 0 0 0 1px rgb(var(--success-rgb) / 0.35); }
 .bstatus__icon { flex: none; width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; color: #fff; background: var(--success); }
-@media (max-width: 560px) { .bstep { grid-template-columns: 26px minmax(0, 1fr); } .bstep > .bmini, .bstep > .btn { grid-column: 2; justify-self: start; } }
+@media (max-width: 900px) { .bstep { grid-template-columns: 26px minmax(0, 1fr); } .bstep > .bmini, .bstep > .btn { grid-column: 2; justify-self: start; } }
 .cbanner { overflow: hidden; }
 .cbanner__inner {
   display: flex; align-items: center; gap: 10px; margin: 0 12px 8px; padding: 8px 10px 8px 12px; border-radius: var(--radius-lg);
@@ -392,6 +393,28 @@
 .cbanner__txt { flex: 1; min-width: 0; }
 .cbanner__txt b { color: var(--text-primary); }
 .bstep__full { grid-column: 2 / -1; margin-top: 0 !important; }
+.bstep > .bstep__card { grid-row: 1; }
+/* The extension as something to grab (components/ExtensionCard.tsx). */
+.extcard {
+  display: flex; align-items: center; gap: 12px; min-width: 0; width: 100%; padding: 12px 14px 12px 8px; border-radius: 16px; cursor: grab; user-select: none;
+  background: var(--accent-soft); border: 1.5px dashed var(--accent-border); transition: transform var(--dur-base) var(--ease-standard), box-shadow var(--dur-base);
+}
+.extcard:hover { transform: translateY(-1px); box-shadow: 0 8px 22px -10px var(--accent-glow); }
+.extcard:active { cursor: grabbing; transform: scale(0.985); }
+.extcard__grip { flex: none; width: 10px; height: 22px; margin-inline-start: 6px; background: radial-gradient(circle, var(--accent) 1.6px, transparent 2px) 0 0 / 5px 5.5px; opacity: 0.7; }
+.extcard__txt { display: grid; gap: 2px; min-width: 0; font-size: 12px; line-height: 1.4; color: var(--text-secondary); }
+.extcard__txt b { font-size: 13.5px; color: var(--text-primary); }
+.bother { justify-self: stretch; font-size: 12.5px; color: var(--text-secondary); }
+.bother > summary { cursor: pointer; width: fit-content; }
+.bother__body { margin-top: 8px; grid-template-columns: minmax(0, 1fr) auto; }
+.bother__body > .bstep__full { grid-column: 1 / -1; }
+/* The helper over the browser (windows/ConnectWindow.tsx). */
+.connectw__body { display: grid; gap: 14px; align-content: start; padding: 6px 18px 18px; }
+.connectw__step { display: grid; grid-template-columns: 26px minmax(0, 1fr); gap: 12px; align-items: center; }
+.connectw__other { font-size: 12px; line-height: 1.5; color: var(--text-tertiary); }
+.connectw__done { display: grid; justify-items: center; align-content: center; gap: 8px; flex: 1; padding: 0 28px 36px; text-align: center; font-size: 13px; color: var(--text-secondary); }
+.connectw__done b { font-size: 18px; color: var(--text-primary); }
+.connectw__ok { width: 56px; height: 56px; margin-bottom: 4px; }
 .banner-stack { display: grid; min-width: 0; }
 .link-btn { display: inline; padding: 0; color: var(--accent); font: inherit; text-decoration: underline; text-underline-offset: 2px; }
 .ubanner__bar { display: block; height: 4px; margin-top: 6px; border-radius: 2px; background: var(--track-bg); overflow: hidden; }

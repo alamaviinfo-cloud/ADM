@@ -11,6 +11,8 @@ import { t } from "../lib/i18n";
 import { isActive, useApp } from "../lib/store";
 import { matchesFilter } from "../lib/present";
 import { attempt, type StatusFilter, useUi } from "../lib/ui";
+import { useMedia, WIDE_WINDOW } from "../lib/useMedia";
+import { ToolStrip } from "./Toolbar";
 import { isMissing, useViewTitle } from "./useListing";
 
 export function TitleRow() {
@@ -52,8 +54,14 @@ export function TitleRow() {
 
   const queue = view.kind === "queue" ? queues.find((q) => q.id === view.id) : undefined;
 
+  const wide = useMedia(WIDE_WINDOW);
+  const compact = useApp((s) => s.settings?.appearance.compactView ?? false);
+  const activity = useUi((s) => s.activityOpen);
+  const activityLabel = activity ? t("Hide activity") : t("Show activity");
+
   return (
-    <div className="titlerow">
+    <>
+    <div className="titlerow" data-tauri-drag-region="deep">
       <div className="titlerow__text">
         <h1>{title}</h1>
         <div className="sub tnum">
@@ -89,6 +97,9 @@ export function TitleRow() {
         </button>
       )}
       <span className="spacer" />
+      <ToolStrip />
+    </div>
+    <div className="filterrow" data-tauri-drag-region="deep">
       <Segmented<StatusFilter>
         label={t("Filter by status")}
         value={filter}
@@ -103,6 +114,7 @@ export function TitleRow() {
           ...(stats.byFilter.missing > 0 || filter === "missing" ? [{ value: "missing" as const, label: t("Missing"), count: stats.byFilter.missing }] : []),
         ]}
       />
+      <span className="spacer" />
       <IconButton
         variant="button"
         icon={density === "compact" ? "list" : "grid"}
@@ -111,7 +123,9 @@ export function TitleRow() {
         onClick={() => void patchSettings({ appearance: { density: density === "compact" ? "comfortable" : "compact" } })}
       />
       <IconButton variant="button" icon="columns" size={16} label={t("Columns")} onClick={(e) => openMenuAt(e.currentTarget, columnMenu())} />
+      {wide && !compact && <IconButton variant="button" className="activity-toggle" icon="sidebar" size={16} label={activityLabel} pressed={activity} onClick={() => useUi.getState().setActivityOpen(!activity)} />}
     </div>
+    </>
   );
 }
 

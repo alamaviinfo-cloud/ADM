@@ -1,4 +1,4 @@
-//! Requests from AI agents and scripts (#232). `prism-native-host mcp` (an MCP server) and its
+//! Requests from AI agents and scripts (#232). `adm-native-host mcp` (an MCP server) and its
 //! commands (`add`, `list`, ...) send them to `/v1/control` as `{"type": ..., ...}`; the reply is
 //! `{"ok": true, ...}` or `{"ok": false, "error": {"code", "message"}}`.
 //!
@@ -18,7 +18,7 @@ const LIST_MAX: usize = 500;
 /// The most links one `add` takes.
 const ADD_MAX: usize = 200;
 
-type Reply = Result<Value, (&'static str, String)>;
+pub(crate) type Reply = Result<Value, (&'static str, String)>;
 
 fn fail(code: &'static str, message: impl Into<String>) -> (&'static str, String) {
     (code, message.into())
@@ -32,7 +32,7 @@ impl Core {
             .and_then(Value::as_str)
             .unwrap_or("")
             .to_string();
-        let app = json!({"name": "Prism", "version": crate::APP_VERSION});
+        let app = json!({"name": "ADM", "version": crate::APP_VERSION});
         let enabled = self.settings().automation.enabled;
         if ty == "info" {
             return json!({"ok": true, "app": app, "enabled": enabled});
@@ -77,7 +77,7 @@ impl Core {
     }
 
     /// One download as agents and scripts see it, with live progress while it runs.
-    fn summary(&self, item: &DownloadItem) -> Value {
+    pub(super) fn summary(&self, item: &DownloadItem) -> Value {
         let live = self
             .0
             .state
@@ -157,7 +157,7 @@ impl Core {
             .cloned()
     }
 
-    async fn control_add(&self, msg: &Value) -> Reply {
+    pub(crate) async fn control_add(&self, msg: &Value) -> Reply {
         let mut urls: Vec<String> = match msg.get("urls") {
             Some(Value::Array(a)) => a
                 .iter()
@@ -328,7 +328,7 @@ impl Core {
 
     /// A video page (YouTube, Vimeo, ...): its qualities are read like the Download video window
     /// does, and `quality` picks one: "best", "audio", or the most a height allows ("720").
-    async fn add_video(
+    pub(crate) async fn add_video(
         &self,
         url: String,
         quality: &str,
@@ -340,6 +340,22 @@ impl Core {
             .probe_video(&url, Default::default())
             .await
             .map_err(|e| fail("failed", format!("couldn't read the video page: {e:#}")))?;
+        if probe.get("kind").and_then(Value::as_str) == Some("gallery") {
+            let entries = serde_json::from_value(probe["entries"].clone()).unwrap_or_default();
+            return self
+                .confirm_pictures(super::pictures::PicturesDecision {
+                    page_url: url,
+                    title: probe["title"]
+                        .as_str()
+                        .or(probe["uploader"].as_str())
+                        .map(String::from),
+                    entries,
+                    save_dir: folder,
+                    mode,
+                    ..Default::default()
+                })
+                .map_err(|e| fail("failed", format!("{e:#}")));
+        }
         if probe.get("kind").and_then(Value::as_str) == Some("playlist") {
             return Err(fail(
                 "unsupported",

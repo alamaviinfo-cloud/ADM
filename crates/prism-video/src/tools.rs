@@ -32,9 +32,16 @@ pub enum Tool {
     Ffmpeg,
     Ffprobe,
     Deno,
+    /// Installs the Python tools below into the tools folder (see [`crate::pytools`]).
+    Uv,
+    /// Reads pictures and albums (see [`crate::gallery`]).
+    GalleryDl,
+    /// Turns speech into text (see [`crate::speech`]).
+    Whisper,
 }
 
 impl Tool {
+    /// What every video needs; the others are installed when they're first asked for.
     pub const ALL: [Tool; 4] = [Tool::YtDlp, Tool::Ffmpeg, Tool::Ffprobe, Tool::Deno];
 
     pub fn name(self) -> &'static str {
@@ -43,6 +50,9 @@ impl Tool {
             Tool::Ffmpeg => "ffmpeg",
             Tool::Ffprobe => "ffprobe",
             Tool::Deno => "deno",
+            Tool::Uv => "uv",
+            Tool::GalleryDl => "gallery-dl",
+            Tool::Whisper => "whisper",
         }
     }
 
@@ -102,7 +112,8 @@ impl ToolStatus {
             Tool::YtDlp => &self.yt_dlp,
             Tool::Ffmpeg => &self.ffmpeg,
             Tool::Ffprobe => &self.ffprobe,
-            Tool::Deno => &self.deno,
+            // The optional tools aren't part of the video tools' status.
+            _ => &self.deno,
         }
     }
 
@@ -220,6 +231,7 @@ fn custom_path(tool: Tool, opts: &VideoOptions) -> Option<PathBuf> {
             }
         }),
         Tool::Deno => opts.deno_path.clone(),
+        Tool::Uv | Tool::GalleryDl | Tool::Whisper => None,
     }?;
     if p.as_os_str().is_empty() {
         return None;
@@ -287,7 +299,8 @@ pub fn parse_version(tool: Tool, stdout: &str) -> Option<String> {
             Some(first.to_string())
         }
         // "deno 2.9.7 (stable, release, x86_64-pc-windows-msvc)"
-        Tool::Deno => first.split_whitespace().nth(1).map(str::to_string),
+        Tool::Deno | Tool::Uv => first.split_whitespace().nth(1).map(str::to_string),
+        Tool::GalleryDl | Tool::Whisper => Some(first.to_string()),
     }
 }
 
@@ -509,7 +522,7 @@ pub fn btbn_asset() -> Option<&'static str> {
 const GITHUB: &str = "https://github.com";
 const MARTIN_RIEDL: &str = "https://ffmpeg.martin-riedl.de";
 
-fn release_url(repo: &str, tag: &str, asset: &str) -> String {
+pub(crate) fn release_url(repo: &str, tag: &str, asset: &str) -> String {
     format!("{GITHUB}/{repo}/releases/download/{tag}/{asset}")
 }
 
@@ -535,12 +548,13 @@ fn build_http_client(
     follow_redirects: bool,
     https_only: bool,
 ) -> Result<reqwest::Client> {
+    // Archives are checked as they were sent.
     let mut b = reqwest::Client::builder()
-        .user_agent(concat!(
-            "Prism/",
-            env!("CARGO_PKG_VERSION"),
-            " (prism-video)"
-        ))
+        .no_gzip()
+        .no_brotli()
+        .no_deflate()
+        .no_zstd()
+        .user_agent(concat!("ADM/", env!("CARGO_PKG_VERSION"), " (adm-video)"))
         .https_only(https_only)
         .connect_timeout(Duration::from_secs(20))
         .read_timeout(Duration::from_secs(60));
@@ -833,7 +847,26 @@ pub(crate) fn extract_tar_xz(
 ) -> Result<HashMap<String, PathBuf>> {
     let file = std::fs::File::open(archive)?;
     let xz = lzma_rust2::XzReader::new(std::io::BufReader::with_capacity(1 << 20, file), true);
-    let mut tar = tar::Archive::new(xz);
+    extract_tar(xz, wanted, out_dir)
+}
+
+/// Same as [`extract_zip`] for `.tar.gz`.
+pub(crate) fn extract_tar_gz(
+    archive: &Path,
+    wanted: &[String],
+    out_dir: &Path,
+) -> Result<HashMap<String, PathBuf>> {
+    let file = std::fs::File::open(archive)?;
+    let gz = flate2::read::GzDecoder::new(std::io::BufReader::with_capacity(1 << 20, file));
+    extract_tar(gz, wanted, out_dir)
+}
+
+fn extract_tar(
+    reader: impl Read,
+    wanted: &[String],
+    out_dir: &Path,
+) -> Result<HashMap<String, PathBuf>> {
+    let mut tar = tar::Archive::new(reader);
     let mut found = HashMap::new();
     for entry in tar
         .entries()
@@ -865,7 +898,7 @@ pub(crate) fn extract_tar_xz(
     Ok(found)
 }
 
-fn install_extracted(
+pub(crate) fn install_extracted(
     found: HashMap<String, PathBuf>,
     wanted: &[String],
     tools_dir: &Path,

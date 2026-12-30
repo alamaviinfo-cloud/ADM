@@ -469,7 +469,7 @@ async fn other_apps_and_hostile_names() {
         .await
         .unwrap();
     assert_eq!(info["alias"], "Blue Beam");
-    assert_eq!(info["deviceModel"], "Prism");
+    assert_eq!(info["deviceModel"], "ADM");
     assert_eq!(info["fingerprint"], b.fingerprint());
 
     let body = serde_json::json!({

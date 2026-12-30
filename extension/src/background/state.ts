@@ -38,11 +38,14 @@ export async function applyAppSettings(
   appVersion?: string,
   force = false,
   language?: string,
+  features?: string[],
 ): Promise<void> {
   const cur = await getState();
   const patch: Partial<StoredState> = {};
   if (appVersion) patch.appVersion = appVersion;
   if (typeof language === 'string' && language !== cur.language) patch.language = language;
+  // An older app names none; one put in a newer one's place mustn't keep the newer one's.
+  if ((features ?? []).join() !== (cur.features ?? []).join()) patch.features = features ?? [];
   if (partial && (cur.settingsSource === 'app' || force)) {
     patch.settings = normalizeSettings(partial);
     patch.settingsSource = 'app';

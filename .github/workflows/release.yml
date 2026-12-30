@@ -1,199 +1,187 @@
-name: Release builds
+name: Windows and Linux files
 
+# Builds what can't be built on the Mac and tries it: installs it without a window, starts it, lets
+# it update itself while a download runs, and removes it. Nothing is published and nothing is signed
+# here: `scripts/release.py gather` takes these files, signs them on the Mac and makes the draft.
 on:
-  push:
-    tags: ["v*"]
   workflow_dispatch:
+    inputs:
+      systems:
+        description: Which systems, as JSON
+        default: '["windows-x64", "linux-x64"]'
+      try_update:
+        description: Also build two test versions and update from one to the other
+        type: boolean
+        default: true
+      files_of:
+        description: Only try the update, with the test versions of this earlier run (its number)
+        default: ''
 
 permissions:
   contents: read
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}-${{ inputs.systems }}
+  cancel-in-progress: true
+
 jobs:
   build:
-    name: Build ${{ matrix.name }}
+    name: ${{ matrix.name }}
+    if: ${{ inputs.files_of == '' }}
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - name: windows-x64
-            os: windows-latest
-            target: x86_64-pc-windows-msvc
-            bundles: nsis,msi
-          - name: linux-x64
-            os: ubuntu-22.04
-            target: x86_64-unknown-linux-gnu
-            bundles: deb,rpm,appimage
-          - name: macos-arm64
-            os: macos-15
-            target: aarch64-apple-darwin
-            bundles: app,dmg
-          - name: macos-x64
-            os: macos-15            # cross-compiles x86_64 on Apple Silicon (Intel runners are being retired)
-            target: x86_64-apple-darwin
-            bundles: app,dmg
-    runs-on: ${{ matrix.os }}
+        name: ${{ fromJSON(inputs.systems) }}
+    runs-on: ${{ matrix.name == 'windows-x64' && 'windows-latest' || 'ubuntu-22.04' }}
+    timeout-minutes: 120
+    defaults:
+      run:
+        shell: bash
+    env:
+      TARGET: ${{ matrix.name == 'windows-x64' && 'x86_64-pc-windows-msvc' || 'x86_64-unknown-linux-gnu' }}
+      BUNDLES: ${{ matrix.name == 'windows-x64' && 'nsis,msi' || 'deb,rpm,appimage' }}
+      TRY: ${{ matrix.name == 'windows-x64' && 'nsis' || 'appimage' }}
     steps:
+      - run: echo "BUNDLE=target/$TARGET/release/bundle" >> "$GITHUB_ENV"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
         with:
           toolchain: stable
-          targets: ${{ matrix.target }}
+          targets: ${{ env.TARGET }}
       - name: Linux system packages
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf libxdo-dev rpm
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf libxdo-dev rpm xvfb libfuse2
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
-          # No cache in a release build: a cache written by an earlier run would feed the signed bundles.
+          # A cache written by an earlier run would feed the files people install.
           package-manager-cache: false
       - name: Install dependencies
         run: |
           npm ci --prefix app
           npm ci --prefix extension
-      - name: Build extension
-        run: npm run build --prefix extension
-      - name: Build sidecar
-        run: node scripts/build-sidecar.mjs --target ${{ matrix.target }}
-      - name: Build app
+          npm run build --prefix extension
+          node scripts/build-sidecar.mjs --target "$TARGET"
+
+      - name: Build
         working-directory: app
-        env:
-          # macOS signing / notarization (optional; see docs/BUILD_MACOS.md)
-          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
-          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
-          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
-          APPLE_ID: ${{ secrets.APPLE_ID }}
-          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
-          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
-          # Signs the in-app update bundles (.sig files next to them).
-          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
-          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
-        shell: bash
-        run: |
-          # Unset secrets that are not configured: an empty APPLE_CERTIFICATE would make the
-          # bundler try (and fail) to import a signing certificate. Without them the macOS app
-          # gets an ad-hoc signature (bundle.macOS.signingIdentity = "-").
-          for v in APPLE_CERTIFICATE APPLE_CERTIFICATE_PASSWORD APPLE_SIGNING_IDENTITY APPLE_ID APPLE_PASSWORD APPLE_TEAM_ID; do
-            [ -n "${!v}" ] || unset "$v"
-          done
-          # Signed in-app update bundles only for official releases (needs the signing key).
-          npx tauri build --target ${{ matrix.target }} --bundles ${{ matrix.bundles }} --config '{"bundle":{"createUpdaterArtifacts":true}}'
-      - name: Name the macOS update bundle per architecture
-        if: runner.os == 'macOS'
-        run: |
-          set -euo pipefail
-          M=target/${{ matrix.target }}/release/bundle/macos
-          V=$(node -p "require('./app/src-tauri/tauri.conf.json').version")
-          A=$([ "${{ matrix.target }}" = aarch64-apple-darwin ] && echo aarch64 || echo x64)
-          mv "$M/Prism.app.tar.gz" "$M/Prism_${V}_${A}.app.tar.gz"
-          mv "$M/Prism.app.tar.gz.sig" "$M/Prism_${V}_${A}.app.tar.gz.sig"
-      - name: DMG with the browser extension next to the app (macOS)
-        if: runner.os == 'macOS'
-        run: |
-          set -euo pipefail
-          B=target/${{ matrix.target }}/release/bundle
-          DMG=$(ls "$B"/dmg/*.dmg)
-          STAGE=$(mktemp -d)/Prism
-          mkdir -p "$STAGE/Browser Extension"
-          cp -R "$B/macos/Prism.app" "$STAGE/"
-          ln -s /Applications "$STAGE/Applications"
-          cp -R extension/build/chromium "$STAGE/Browser Extension/Chrome, Edge, Brave"
-          cp -R extension/build/firefox "$STAGE/Browser Extension/Firefox"
-          cp packaging/macos/README-extension.txt "$STAGE/Browser Extension/How to install.txt"
-          rm -f "$DMG"
-          hdiutil create -volname "Prism" -srcfolder "$STAGE" -ov -format UDZO "$DMG"
-          hdiutil imageinfo "$DMG" | head -5
+        run: npx tauri build --target "$TARGET" --bundles "$BUNDLES"
       - name: Portable zip (Windows)
         if: runner.os == 'Windows'
         shell: pwsh
-        run: ./scripts/make-portable.ps1 -Target ${{ matrix.target }}
+        run: ./scripts/make-portable.ps1 -Target $env:TARGET
+      # Taken aside before the test versions are built in the same place.
+      - name: Collect the files
+        id: files
+        run: |
+          mkdir -p files
+          find "$BUNDLE" -maxdepth 2 -type f \( -name '*.exe' -o -name '*.msi' -o -name '*.deb' -o -name '*.rpm' -o -name '*.AppImage' \) -exec mv {} files/ \;
+          if [ -d packaging/out ]; then find packaging/out -maxdepth 1 -name '*.zip' -exec mv {} files/ \;; fi
+          ls -la files
+          [ -n "$(ls -A files)" ]
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: prism-${{ matrix.name }}
-          path: |
-            target/${{ matrix.target }}/release/bundle/**/*.exe
-            target/${{ matrix.target }}/release/bundle/**/*.msi
-            target/${{ matrix.target }}/release/bundle/**/*.deb
-            target/${{ matrix.target }}/release/bundle/**/*.rpm
-            target/${{ matrix.target }}/release/bundle/**/*.AppImage
-            target/${{ matrix.target }}/release/bundle/**/*.dmg
-            target/${{ matrix.target }}/release/bundle/**/*.app.tar.gz
-            target/${{ matrix.target }}/release/bundle/**/*.sig
-            packaging/out/*.zip
-          if-no-files-found: ignore
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: runner.os == 'Linux'
-        with:
-          name: prism-extension
-          path: extension/build/*.zip
+          name: adm-${{ matrix.name }}
+          path: files/*
+          if-no-files-found: error
+          retention-days: 7
 
-  publish:
-    name: Publish GitHub release
+      - name: Install, start and remove (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: ./scripts/try-install.ps1 -Setup (Get-Item files/*-setup.exe).FullName -Msi (Get-Item files/*.msi).FullName
+      - name: Install, start and remove (Linux)
+        if: runner.os == 'Linux'
+        run: xvfb-run -a dbus-run-session -- bash scripts/try-install.sh files/*.deb files/*.rpm files/*.AppImage
+      - name: Install, start and remove (Fedora)
+        if: ${{ !cancelled() && steps.files.outcome == 'success' && runner.os == 'Linux' }}
+        run: docker run --rm -v "$PWD:/adm:ro" fedora:latest bash /adm/scripts/try-rpm.sh /adm/$(ls files/*.rpm)
+
+      - name: Two versions to update between
+        id: two
+        if: ${{ !cancelled() && inputs.try_update && steps.files.outcome == 'success' }}
+        env:
+          ADM_TRY_UPDATE: "1"
+        run: |
+          mkdir -p try && cd app
+          for k in own other; do npx tauri signer generate --ci -p test -w ../try/$k.key > /dev/null; done
+          for v in 1.4.4 99.0.0; do
+            node -e '
+              const [v, key] = process.argv.slice(1);
+              console.log(JSON.stringify({ version: v, identifier: "org.adm.guncelleme", plugins: { updater: {
+                pubkey: require("fs").readFileSync(key, "utf8").trim(), endpoints: ["http://127.0.0.1:18790/latest.json"],
+                dangerousInsecureTransportProtocol: true, requireSignedVersion: true } } }));
+            ' "$v" ../try/own.key.pub > ../try/conf.json
+            npx tauri build --target "$TARGET" --bundles "$TRY" --config ../try/conf.json
+            mkdir -p ../try/$v
+            find "../$BUNDLE" -maxdepth 2 -type f \( -name '*-setup.exe' -o -name '*.AppImage' \) -exec mv {} ../try/$v/ \;
+            ls -la ../try/$v
+          done
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() && steps.two.outcome == 'success' }}
+        with:
+          name: try-${{ matrix.name }}
+          path: |
+            try
+            app/src-tauri/binaries
+          retention-days: 3
+
+  # Apart from the build, so that it can be tried again with the files of an earlier run.
+  update:
+    name: update ${{ matrix.name }}
     needs: build
-    if: startsWith(github.ref, 'refs/tags/v')
-    runs-on: ubuntu-latest
-    env:
-      # Where the in-app updater downloads its bundles from. Publishing there needs the
-      # UPDATES_TOKEN secret (a fine-grained token with Contents: read and write on that
-      # repository only); without it, latest.json points at this release's own files.
-      UPDATES_REPO: FortoGraphy/prism-updates
+    if: ${{ !cancelled() && inputs.try_update && (needs.build.result == 'success' || inputs.files_of != '') }}
+    strategy:
+      fail-fast: false
+      matrix:
+        name: ${{ fromJSON(inputs.systems) }}
+    runs-on: ${{ matrix.name == 'windows-x64' && 'windows-latest' || 'ubuntu-22.04' }}
+    timeout-minutes: 20
     permissions:
-      contents: write
-      # Build provenance: a Sigstore certificate for the signature, then storing the attestation.
-      id-token: write
-      attestations: write
-      artifact-metadata: write
+      contents: read
+      actions: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          path: artifacts
-      - name: Collect installers and checksums
-        env:
-          UPDATES_TOKEN: ${{ secrets.UPDATES_TOKEN }}
+          name: try-${{ matrix.name }}
+          run-id: ${{ inputs.files_of || github.run_id }}
+          github-token: ${{ github.token }}
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - name: What the trial needs
+        shell: bash
         run: |
-          mkdir -p out
-          find artifacts -type f \( -name '*.exe' -o -name '*.msi' -o -name '*.dmg' -o -name '*.deb' \
-            -o -name '*.rpm' -o -name '*.AppImage' -o -name '*.zip' -o -name '*.app.tar.gz' \) -exec cp {} out/ \;
-          # Manifest for the in-app updater (signatures come from the .sig files).
-          if [ -n "$UPDATES_TOKEN" ]; then
-            export UPDATE_BASE_URL="https://github.com/${UPDATES_REPO}/releases/download/${GITHUB_REF_NAME}/"
-          else
-            echo "::warning::No UPDATES_TOKEN secret: latest.json points at this release's own files."
+          npm ci --prefix app
+          if [ "$RUNNER_OS" = Linux ]; then
+            sudo apt-get update
+            sudo apt-get install -y libwebkit2gtk-4.1-0 libayatana-appindicator3-1 xvfb libfuse2
+            chmod +x app/src-tauri/binaries/*
           fi
-          python3 scripts/make-latest-json.py artifacts "${GITHUB_REF_NAME}" docs/RELEASE_NOTES.md > latest.json
-          # The release page: only this version's notes, not every earlier one above the files.
-          python3 scripts/release-body.py docs/RELEASE_NOTES.md "${GITHUB_REF_NAME}" > release-body.md
-          cat latest.json
-          cd out && sha256sum * > SHA256SUMS.txt && cat SHA256SUMS.txt && mv ../latest.json .
-      # Unsigned binaries can still be traced to this workflow and commit:
-      # gh attestation verify <file> -R FortoGraphy/prism-download-manager
-      # Done before the release exists, so no file is ever published without it.
-      - name: Attest build provenance
-        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
-        with:
-          subject-path: out/*
-      # Before this release (and its latest.json) goes live, so the updater never meets a missing file.
-      - name: Publish the update bundles
+      - name: Update from one to the other (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
         env:
-          GH_TOKEN: ${{ secrets.UPDATES_TOKEN }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: test
         run: |
-          [ -n "$GH_TOKEN" ] || exit 0
-          files=$(jq -r '.platforms[].url | sub(".*/"; "out/")' out/latest.json)
-          gh release view "$GITHUB_REF_NAME" --repo "$UPDATES_REPO" > /dev/null 2>&1 \
-            || gh release create "$GITHUB_REF_NAME" --repo "$UPDATES_REPO" --target main --title "$GITHUB_REF_NAME" --notes ""
-          gh release upload "$GITHUB_REF_NAME" $files --repo "$UPDATES_REPO" --clobber
-          for url in $(jq -r '.platforms[].url' out/latest.json); do
-            curl -fsSIL -o /dev/null "$url" || { echo "::error::$url doesn't answer"; exit 1; }
-          done
-      - name: Create release
-        uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60 # v3.0.5
-        with:
-          files: out/*
-          body_path: release-body.md
-          fail_on_unmatched_files: true
+          Start-Process -Wait (Get-Item try/1.4.4/*.exe).FullName -ArgumentList '/S'
+          $dir = "$env:LOCALAPPDATA\ADM"
+          python scripts/try-update.py --app "$dir\adm.exe" --host "$dir\adm-native-host.exe" --bundle (Get-Item try/99.0.0/*.exe).FullName --platform windows-x86_64 --version 99.0.0 --key try/own.key --other-key try/other.key
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - name: Update from one to the other (Linux)
+        if: runner.os == 'Linux'
+        env:
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: test
+        shell: bash
+        run: |
+          mkdir -p ~/apps && cp try/1.4.4/*.AppImage ~/apps/ADM.AppImage && chmod +x ~/apps/ADM.AppImage
+          xvfb-run -a dbus-run-session -- python3 scripts/try-update.py --app ~/apps/ADM.AppImage --host "$PWD/app/src-tauri/binaries/adm-native-host-x86_64-unknown-linux-gnu" \
+            --bundle try/99.0.0/*.AppImage --platform linux-x86_64 --version 99.0.0 --key try/own.key --other-key try/other.key

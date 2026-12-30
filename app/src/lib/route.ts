@@ -7,7 +7,12 @@ export type Route =
   | { name: "main" }
   | { name: "addurl" }
   | { name: "mini" }
+  | { name: "find" }
+  | { name: "follow" }
+  | { name: "phone" }
+  | { name: "wheel" }
   | { name: "dropzone" }
+  | { name: "connect"; id: string }
   | { name: "capture"; id: string }
   | { name: "batch"; id: string }
   | { name: "video"; id: string }
@@ -20,7 +25,7 @@ export type Route =
   | { name: "tools"; request: ToolsRequest }
   | { name: "send"; paths: string[] };
 
-const WITH_ID = ["capture", "batch", "video", "complete", "details", "progress", "torrentfiles"] as const;
+const WITH_ID = ["capture", "batch", "video", "complete", "details", "progress", "torrentfiles", "connect"] as const;
 
 export function parseRoute(hash: string): Route {
   const path = hash.replace(/^#/, "").replace(/^\/+/, "");
@@ -29,6 +34,10 @@ export function parseRoute(hash: string): Route {
   switch (kind) {
     case "addurl":
     case "mini":
+    case "find":
+    case "follow":
+    case "phone":
+    case "wheel":
     case "dropzone":
       return { name: kind };
     case "torrent":

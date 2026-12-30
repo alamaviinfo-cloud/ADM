@@ -5,22 +5,29 @@
 //! durable frontier `written` (bytes `[start, written)` were written to the OS by the writer).
 //!
 //! * An idle worker first takes an unowned unfinished segment; otherwise it **splits** the
-//!   owned segment with the largest remainder (if at least `2 * min_split` remains) at its
-//!   4 KiB-aligned midpoint — or, if the victim's current bounded request reaches beyond the
-//!   midpoint, at the end of that request, so the victim's socket survives. The victim's `end`
-//!   shrinks; it notices on its next chunk.
+//!   owned segment that would finish last, so that both parts finish together: connections of
+//!   one download often differ several times in speed, and halving would leave the slow one
+//!   with work for long after everybody else is done. The cut is 4 KiB aligned; if the victim's
+//!   current bounded request ends a little further on, it goes there, so the victim's socket
+//!   survives. The victim's `end` shrinks; it notices on its next chunk. Both parts keep at
+//!   least `min_split`, except at a slow connection, which is split down to [`MIN_TAIL`].
 //! * When nothing can be split, an idle worker may **race** a slow tail segment: it downloads
-//!   the same bytes from the current frontier. Both participants write identical bytes to the
+//!   the same bytes from the current frontier (at once when its connection has stopped). Both participants write identical bytes to the
 //!   same offsets, the frontier is the maximum of both, and whoever reaches `end` first
 //!   finishes the segment; the other stops at its next chunk.
+//! * While somebody **watches** the file ([`SegmentTable::watch`]), the place they are at comes
+//!   before all of this: if no connection gets there soon, the one whose rest would be done last
+//!   leaves its work and starts there. For a watcher that still has to wait one more is kept
+//!   near the place, each a short stretch behind the other.
 //!
 //! A single mutex protects the table. It is taken once per received network chunk (tens of
 //! kilobytes), which is negligible next to the copy and syscall costs of the data itself, and
 //! it keeps every invariant trivially consistent (splits, races, flush accounting, snapshots).
 
+use std::ops::Range;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use crate::progress::{SegmentStatus, SegmentView};
 use crate::resume::SegmentState;
@@ -31,6 +38,33 @@ pub(crate) type WorkerId = u32;
 
 /// Split points are aligned to this many bytes.
 pub(crate) const SPLIT_ALIGN: u64 = 4096;
+
+/// Smallest part when the rest of a slow connection is split.
+const MIN_TAIL: u64 = 64 * 1024;
+
+/// A connection with this many seconds left is slow enough to split below `min_split`.
+const SLOW_TAIL_SECS: f64 = 1.0;
+
+/// ... if it is also at least this many times slower than the average connection, or than the
+/// one that would help. When all are alike the line is the limit, and more connections would only fetch bytes twice.
+const SLOWER_BY: u64 = 2;
+
+/// Seconds the split may be later than ideal to let the victim finish its current request.
+const KEEP_SOCKET_SECS: f64 = 0.5;
+
+/// A connection that delivered nothing for this long has stopped, whatever its average says:
+/// the smoothed speed needs many seconds to fall from fast to nothing.
+const STALLED: Duration = Duration::from_secs(1);
+
+/// How far beyond the watched place connections are brought together when one isn't enough.
+pub(crate) const AHEAD: u64 = 16 * 1024 * 1024;
+
+/// A connection this close before the watched place gets there soon enough, whatever its speed.
+const SOON: u64 = 512 * 1024;
+
+/// How much one connection near the watched place fetches before the next one's part begins: the
+/// reader comes to all of them soon.
+const STEP: u64 = 1024 * 1024;
 
 /// End marker of a segment whose size is unknown (no `Content-Length`).
 pub(crate) const UNKNOWN_END: u64 = u64::MAX;
@@ -50,6 +84,9 @@ struct Seg {
     retrying: bool,
     failed: bool,
     received: u64,
+    /// `received` at the last tick that saw it grow, and when that was.
+    last_growth: Option<(u64, Instant)>,
+    stalled: bool,
     meter: SpeedMeter,
     peak_rate: u64,
 }
@@ -68,6 +105,8 @@ impl Seg {
             retrying: false,
             failed: false,
             received: 0,
+            last_growth: None,
+            stalled: false,
             meter: SpeedMeter::default(),
             peak_rate: 0,
         }
@@ -79,6 +118,20 @@ impl Seg {
 
     fn done(&self) -> bool {
         self.pos >= self.end
+    }
+
+    /// The connection's speed for sharing out work: next to nothing once it has stopped
+    /// (0 = not known yet).
+    fn rate(&self) -> u64 {
+        if self.stalled { 1 } else { self.meter.rate() }
+    }
+
+    /// Hands the segment to a connection that ran at `speed` so far.
+    fn give_to(&mut self, worker: WorkerId, speed: u64) {
+        self.owner = Some(worker);
+        self.last_growth = None;
+        self.stalled = false;
+        self.meter.assume(speed);
     }
 }
 
@@ -120,12 +173,27 @@ struct Inner {
     total: Option<u64>,
     min_split: u64,
     splittable: bool,
+    watched: Watched,
+}
+
+/// A place in the file somebody reads while it is being fetched (a film that is watched).
+#[derive(Debug, Default)]
+struct Watched {
+    at: Option<u64>,
+    /// How many connections besides the first are kept near it, because it had to wait.
+    helpers: usize,
+    /// Told to leave its work for the watched place at its next chunk.
+    gives_way: Option<WorkerId>,
 }
 
 /// Thread-safe segment table of one download.
 pub(crate) struct SegmentTable {
     inner: Mutex<Inner>,
     downloaded: AtomicU64,
+    /// [`Watched::at`], for the writer, which asks at every chunk. `u64::MAX`: nobody watches.
+    watched_at: AtomicU64,
+    /// Changes whenever something was written.
+    written: tokio::sync::watch::Sender<u64>,
 }
 
 fn align_down(v: u64) -> u64 {
@@ -158,8 +226,11 @@ impl SegmentTable {
                 total,
                 min_split: min_split.max(SPLIT_ALIGN),
                 splittable: splittable && total.is_some(),
+                watched: Watched::default(),
             }),
             downloaded: AtomicU64::new(0),
+            watched_at: AtomicU64::new(u64::MAX),
+            written: Default::default(),
         }
     }
 
@@ -178,8 +249,11 @@ impl SegmentTable {
                 total: Some(total),
                 min_split: min_split.max(SPLIT_ALIGN),
                 splittable: true,
+                watched: Watched::default(),
             }),
             downloaded: AtomicU64::new(downloaded),
+            watched_at: AtomicU64::new(u64::MAX),
+            written: Default::default(),
         }
     }
 
@@ -253,22 +327,32 @@ impl SegmentTable {
         if !g.splittable {
             return false;
         }
-        if g.segs
-            .iter()
-            .any(|s| s.owner.is_some() && s.racer.is_none() && s.remaining() >= 2 * g.min_split)
-        {
-            return true;
-        }
-        allow_race && Self::race_candidate(&g).is_some()
+        Self::split_candidate(&g, 0, allow_race).is_some()
+            || (allow_race && Self::race_candidate(&g).is_some())
     }
 
-    /// Finds work for an idle `worker` (see the module docs for the policy).
+    /// [`Self::acquire_at`] for a worker that has not measured its speed yet.
     pub(crate) fn acquire(
         &self,
         worker: WorkerId,
         allow_race: bool,
     ) -> Option<(Assignment, AcquireKind)> {
+        self.acquire_at(worker, 0, allow_race)
+    }
+
+    /// Finds work for an idle `worker` whose connection last ran at `speed` bytes/s (0 = not
+    /// known yet). See the module docs for the policy.
+    pub(crate) fn acquire_at(
+        &self,
+        worker: WorkerId,
+        speed: u64,
+        allow_race: bool,
+    ) -> Option<(Assignment, AcquireKind)> {
         let mut g = self.lock();
+        // 0. The place somebody is watching.
+        if let Some(got) = Self::acquire_watched(&mut g, worker, speed) {
+            return Some(got);
+        }
         // 1. Unowned unfinished segment with the largest remainder.
         if let Some((i, _)) = g
             .segs
@@ -278,7 +362,7 @@ impl SegmentTable {
             .max_by_key(|(_, s)| s.remaining())
         {
             let s = &mut g.segs[i];
-            s.owner = Some(worker);
+            s.give_to(worker, speed);
             s.failed = false;
             s.req_end = 0;
             return Some((
@@ -293,33 +377,40 @@ impl SegmentTable {
         if !g.splittable {
             return None;
         }
-        // 2. Split the largest owned remainder.
-        let min_split = g.min_split;
-        if let Some((i, _)) = g
-            .segs
-            .iter()
-            .enumerate()
-            .filter(|(_, s)| {
-                s.owner.is_some() && s.racer.is_none() && s.remaining() >= 2 * min_split
-            })
-            .max_by_key(|(_, s)| s.remaining())
+        // 2. Split the segment that would finish last. The rest of a connection that has almost
+        // stopped is raced instead (3.): it may never deliver even a small part.
+        let racing = allow_race.then(|| Self::race_candidate(&g)).flatten();
+        if let Some((i, rate, least)) = Self::split_candidate(&g, speed, allow_race)
+            && (racing.is_none() || g.segs[i].remaining() >= 2 * g.min_split)
         {
             let (pos, end, req_end) = {
                 let s = &g.segs[i];
                 (s.pos, s.end, s.req_end)
             };
-            let mid = align_down(pos + (end - pos) / 2);
+            let left = end - pos;
+            // The victim keeps the share it can fetch while the worker fetches the other one.
+            let keep = if rate > 0 && speed > 0 {
+                (left as f64 * (rate as f64 / (rate as f64 + speed as f64))) as u64
+            } else {
+                left / 2
+            };
+            let at = align_down(pos + keep.clamp(least, left - least));
             let hint = align_up(req_end);
-            // Prefer splitting behind the victim's in-flight request (keeps its socket alive).
-            let at = if hint > mid && hint < end && end - hint >= min_split {
+            // Prefer splitting behind the victim's in-flight request (keeps its socket alive),
+            // unless waiting for that request is what would hold up the end.
+            let in_time = rate == 0
+                || speed == 0
+                || eta_secs(hint.saturating_sub(pos), rate)
+                    <= eta_secs(end.saturating_sub(at), speed) + KEEP_SOCKET_SECS;
+            let at = if hint > at && hint < end && end - hint >= least && in_time {
                 hint
             } else {
-                mid
+                at
             };
             if at > pos && at < end {
                 g.segs[i].end = at;
                 let mut piece = Seg::new(at, at, end);
-                piece.owner = Some(worker);
+                piece.give_to(worker, speed);
                 g.segs.push(piece);
                 let idx = g.segs.len() - 1;
                 return Some((
@@ -333,7 +424,7 @@ impl SegmentTable {
             }
         }
         // 3. Race a slow tail.
-        if allow_race && let Some(i) = Self::race_candidate(&g) {
+        if let Some(i) = racing {
             let s = &mut g.segs[i];
             s.racer = Some(worker);
             let end = s.end;
@@ -349,8 +440,237 @@ impl SegmentTable {
         None
     }
 
+    /// Somebody reads the file at `at` while it is being fetched, or nobody any more. If no
+    /// connection gets there soon, one leaves its work for it. `hungry`: the reader has to wait
+    /// although one is on its way; one more comes to help, and stays near while it is watched.
+    pub(crate) fn watch(&self, at: Option<u64>, hungry: bool) {
+        self.watched_at
+            .store(at.unwrap_or(u64::MAX), Ordering::Relaxed);
+        let mut g = self.lock();
+        if !g.splittable {
+            return;
+        }
+        g.watched.at = at;
+        g.watched.helpers = match at {
+            None => 0,
+            Some(_) => {
+                let all = g.segs.iter().filter(|s| s.owner.is_some()).count();
+                (g.watched.helpers + usize::from(hungry)).min(all.saturating_sub(1))
+            }
+        };
+        let Some((_, goal)) = Self::wanted(&g) else {
+            g.watched.gives_way = None;
+            return;
+        };
+        // One that was told so already goes to the place that is watched when it stops; but one
+        // that no longer gets anything never reads that it was told.
+        let works = |s: &&Seg| !s.done() && !s.stalled && !s.retrying;
+        let told = g.watched.gives_way;
+        if told.is_some() && g.segs.iter().filter(works).any(|s| s.owner == told) {
+            return;
+        }
+        let from = at.unwrap_or(goal).saturating_sub(SOON);
+        let near = from..goal.saturating_add(AHEAD);
+        let last = g
+            .segs
+            .iter()
+            .filter(|s| works(s) && !near.contains(&s.pos))
+            .filter_map(|s| {
+                // One that has brought nothing yet may still be refused: only when all are new.
+                let rate = s.rate();
+                Some((s.owner?, rate > 0, eta_secs(s.remaining(), rate.max(1))))
+            })
+            .max_by(|a, b| a.1.cmp(&b.1).then(a.2.total_cmp(&b.2)));
+        g.watched.gives_way = last.map(|(w, ..)| w);
+    }
+
+    /// Whether `worker` should leave its work: see [`Self::watch`].
+    pub(crate) fn gives_way(&self, worker: WorkerId) -> bool {
+        // Asked at every chunk.
+        if self.watched_at.load(Ordering::Relaxed) == u64::MAX {
+            return false;
+        }
+        self.lock().watched.gives_way == Some(worker)
+    }
+
+    /// Whether what arrives here is waited for, so that it shouldn't lie in a buffer.
+    pub(crate) fn is_waited_for(&self, offset: u64) -> bool {
+        let at = self.watched_at.load(Ordering::Relaxed);
+        at != u64::MAX && offset.saturating_add(SOON) > at && offset < at.saturating_add(AHEAD)
+    }
+
+    /// Where work for the watched place is: the segment and the byte in it. Nothing when enough
+    /// is on its way.
+    ///
+    /// Goes through the file from the watched place on, as the reader will: past what is there and
+    /// past what the connections near it fetch next, to the first stretch nobody is at.
+    fn wanted(g: &Inner) -> Option<(usize, u64)> {
+        let at = g.watched.at?;
+        // Where one stands still a second one fetches the same bytes; a third wouldn't help.
+        let busy = |s: &Seg| s.owner.is_some() && (s.racer.is_some() || !s.stalled && !s.retrying);
+        let holding = |x: u64| {
+            let here = |(_, s): &(usize, &Seg)| s.start <= x && x < s.end;
+            g.segs.iter().enumerate().find(here)
+        };
+        let (mut x, mut goal) = (at, None);
+        while let Some((i, s)) = holding(x) {
+            if x < s.pos {
+                x = s.pos;
+                continue;
+            }
+            let first = goal.is_none();
+            let goal = *goal.get_or_insert(x);
+            if x >= goal.saturating_add(AHEAD) {
+                return None;
+            }
+            let reach = if first { SOON } else { STEP }.max(s.rate());
+            if busy(s) && x - s.pos < reach {
+                x = s.pos + STEP.max(s.rate());
+                continue;
+            }
+            if first {
+                return Some((i, x));
+            }
+            let near = |s: &&Seg| busy(s) && !s.done() && s.end > goal && s.pos < goal + AHEAD;
+            let helping = g.segs.iter().filter(near).count();
+            return (helping < 1 + g.watched.helpers).then_some((i, x));
+        }
+        None
+    }
+
+    /// Takes the work [`Self::wanted`] finds: from its byte to the end of its segment.
+    fn acquire_watched(
+        g: &mut Inner,
+        worker: WorkerId,
+        speed: u64,
+    ) -> Option<(Assignment, AcquireKind)> {
+        if !g.splittable {
+            return None;
+        }
+        let wanted = Self::wanted(g);
+        if g.watched.gives_way == Some(worker) || wanted.is_none() {
+            g.watched.gives_way = None;
+        }
+        let (i, from) = wanted?;
+        // Whoever comes first; the other one can go on.
+        g.watched.gives_way = None;
+        let s = &mut g.segs[i];
+        let (end, at) = (s.end, align_down(from));
+        if at <= s.pos {
+            if s.owner.is_some() {
+                // Its connection stands still exactly where the reader waits.
+                s.racer = Some(worker);
+                let kind = AcquireKind::Race { end };
+                return Some((
+                    Assignment {
+                        seg: i,
+                        cursor: s.pos,
+                        race: true,
+                    },
+                    kind,
+                ));
+            }
+            s.give_to(worker, speed);
+            s.failed = false;
+            s.req_end = 0;
+            return Some((
+                Assignment {
+                    seg: i,
+                    cursor: s.pos,
+                    race: false,
+                },
+                AcquireKind::Unowned,
+            ));
+        }
+        s.end = at;
+        let mut piece = Seg::new(at, at, end);
+        piece.give_to(worker, speed);
+        g.segs.push(piece);
+        Some((
+            Assignment {
+                seg: g.segs.len() - 1,
+                cursor: at,
+                race: false,
+            },
+            AcquireKind::Split { at, end },
+        ))
+    }
+
+    /// How many bytes from `at` on are written without a gap.
+    pub(crate) fn written_from(&self, at: u64) -> u64 {
+        let all = self.written_ranges();
+        let here = all.iter().find(|r| r.contains(&at));
+        here.map_or(0, |r| r.end - at)
+    }
+
+    /// What is written, in order and joined.
+    pub(crate) fn written_ranges(&self) -> Vec<Range<u64>> {
+        let mut all: Vec<Range<u64>> = Vec::new();
+        for s in self.durable_states() {
+            match all.last_mut() {
+                _ if s.pos == s.start => {}
+                Some(last) if last.end == s.start => last.end = s.pos,
+                _ => all.push(s.start..s.pos),
+            }
+        }
+        all
+    }
+
+    /// Changes whenever something was written.
+    pub(crate) fn written_changed(&self) -> tokio::sync::watch::Receiver<u64> {
+        self.written.subscribe()
+    }
+
+    #[cfg(test)]
+    fn seg_of(&self, worker: WorkerId) -> Option<usize> {
+        self.lock()
+            .segs
+            .iter()
+            .position(|s| s.owner == Some(worker))
+    }
+
+    /// The owned segment that would finish last and is worth splitting for a worker that runs at
+    /// `speed` (0 = not known), its own connection's speed (0 = not known yet) and the least
+    /// either part must keep. `tails` allows splitting the rest of a slow connection below
+    /// `min_split`; off when a speed limit makes it slow, as more connections would not help then.
+    fn split_candidate(g: &Inner, speed: u64, tails: bool) -> Option<(usize, u64, u64)> {
+        // A connection that has just started counts as an average one.
+        let (sum, n) = g
+            .segs
+            .iter()
+            .filter(|s| s.owner.is_some() && !s.stalled && s.meter.rate() > 0)
+            .fold((0u64, 0u64), |(sum, n), s| {
+                (sum.saturating_add(s.meter.rate()), n + 1)
+            });
+        let average = sum.checked_div(n).unwrap_or(0).max(1);
+        g.segs
+            .iter()
+            .enumerate()
+            .filter(|(_, s)| s.owner.is_some() && s.racer.is_none())
+            .filter_map(|(i, s)| {
+                let (left, rate) = (s.remaining(), s.rate());
+                let slow_tail = tails
+                    && rate > 0
+                    && rate.saturating_mul(SLOWER_BY) <= average.max(speed)
+                    && left >= 2 * MIN_TAIL
+                    && eta_secs(left, rate) > SLOW_TAIL_SECS;
+                let least = if slow_tail {
+                    MIN_TAIL.min(g.min_split)
+                } else {
+                    g.min_split
+                };
+                (left >= 2 * least).then(|| {
+                    let secs = eta_secs(left, if rate > 0 { rate } else { average });
+                    (i, rate, least, secs)
+                })
+            })
+            .max_by(|a, b| a.3.total_cmp(&b.3))
+            .map(|(i, rate, least, _)| (i, rate, least))
+    }
+
     /// A segment whose estimated completion is far behind what a typical connection of this
-    /// download would need: more than 3 s left and at least 4× slower than typical.
+    /// download would need: more than 3 s left (1 s for a rest too small to split) and at least
+    /// 4× slower than typical.
     fn race_candidate(g: &Inner) -> Option<usize> {
         let mut peaks: Vec<u64> = g
             .segs
@@ -370,12 +690,17 @@ impl SegmentTable {
                 s.owner.is_some() && s.racer.is_none() && !s.done() && s.end != UNKNOWN_END
             })
             .filter(|(_, s)| {
-                let own = eta_secs(s.remaining(), s.meter.rate());
-                own > 3.0 && own > 4.0 * eta_secs(s.remaining(), typical)
+                let own = eta_secs(s.remaining(), s.rate());
+                // A rest too small to split costs next to nothing to fetch twice.
+                let patience = if s.remaining() < 2 * MIN_TAIL {
+                    SLOW_TAIL_SECS
+                } else {
+                    3.0
+                };
+                own > patience && own > 4.0 * eta_secs(s.remaining(), typical)
             })
             .max_by(|(_, a), (_, b)| {
-                eta_secs(a.remaining(), a.meter.rate())
-                    .total_cmp(&eta_secs(b.remaining(), b.meter.rate()))
+                eta_secs(a.remaining(), a.rate()).total_cmp(&eta_secs(b.remaining(), b.rate()))
             })
             .map(|(i, _)| i)
     }
@@ -467,6 +792,9 @@ impl SegmentTable {
         } else if s.racer == Some(worker) {
             s.racer = None;
         }
+        if g.watched.gives_way == Some(worker) {
+            g.watched.gives_way = None;
+        }
     }
 
     /// Flags a segment as waiting for a retry (for snapshots).
@@ -497,6 +825,10 @@ impl SegmentTable {
         }
         // Never claim beyond the (possibly shrunk) segment end.
         s.written = s.written.min(s.end.max(s.start));
+        drop(g);
+        if self.written.receiver_count() > 0 {
+            self.written.send_modify(|n| *n = n.wrapping_add(1));
+        }
     }
 
     /// Durable segment states (`pos` = written frontier), sorted by start.
@@ -521,6 +853,15 @@ impl SegmentTable {
         for s in g.segs.iter_mut() {
             let r = s.meter.update(s.received, now);
             s.peak_rate = s.peak_rate.max(r);
+            match s.last_growth {
+                Some((received, since)) if received == s.received => {
+                    s.stalled = now.saturating_duration_since(since) >= STALLED;
+                }
+                _ => {
+                    s.last_growth = Some((s.received, now));
+                    s.stalled = false;
+                }
+            }
         }
     }
 
@@ -642,8 +983,11 @@ mod proofs {
                 total: Some(total),
                 min_split: SPLIT_ALIGN,
                 splittable: true,
+                watched: Watched::default(),
             }),
             downloaded: AtomicU64::new(downloaded),
+            watched_at: AtomicU64::new(u64::MAX),
+            written: Default::default(),
         };
         (table, total, probe)
     }
@@ -820,6 +1164,262 @@ mod tests {
         for s in t.durable_states() {
             assert!(s.end - s.start >= MIB);
         }
+    }
+
+    /// Plays a made-up download of 64 connections' worth of steps and writes down who got what.
+    fn a_long_story() -> String {
+        let total = 300 * MIB + 777;
+        let t = SegmentTable::new(Some(total), MIB, true);
+        let mut at: Vec<Option<(usize, u64)>> = vec![None; 9];
+        let mut dice = 12345u64;
+        let mut roll = |n: u64| {
+            dice = dice
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407);
+            (dice >> 33) % n
+        };
+        let mut story = String::new();
+        for step in 0..4000 {
+            let w = roll(9) as usize;
+            match at[w] {
+                None => {
+                    if let Some((a, kind)) = t.acquire_at(w as u32, roll(5) * MIB, step % 3 == 0) {
+                        story += &format!("{w} {} {} {kind:?}\n", a.seg, a.cursor);
+                        at[w] = Some((a.seg, a.cursor));
+                        let rate = (roll(40) + 1) * 100_000;
+                        t.set_rate_for_test(a.seg, rate, rate);
+                    }
+                }
+                Some((seg, cursor)) => {
+                    let n = roll(400_000) + 1;
+                    let got = t.advance(seg, w as u32, cursor, n);
+                    if got.accept > 0 {
+                        t.on_flushed(seg, cursor, got.accept);
+                    }
+                    at[w] = (!got.stop).then_some((seg, cursor + got.accept));
+                    if at[w].is_some() && roll(60) == 0 {
+                        t.release(seg, w as u32, roll(2) == 0);
+                        at[w] = None;
+                    }
+                }
+            }
+        }
+        check_partition(&t, total);
+        story
+    }
+
+    #[test]
+    fn nobody_watches_nothing_changes() {
+        let story = a_long_story();
+        let sum = story.bytes().fold(0xcbf2_9ce4_8422_2325u64, |h, b| {
+            (h ^ u64::from(b)).wrapping_mul(0x100_0000_01b3)
+        });
+        assert_eq!(
+            (story.lines().count(), sum),
+            (53, 17719756730600945246),
+            "{}",
+            &story[..400]
+        );
+    }
+
+    /// Eight connections, each a while into its part, at these speeds.
+    fn eight_at_work(rates: [u64; 8]) -> SegmentTable {
+        let t = SegmentTable::new(Some(800 * MIB), MIB, true);
+        for w in 0..8 {
+            t.acquire(w, false).unwrap();
+        }
+        for (w, rate) in rates.into_iter().enumerate() {
+            let (start, ..) = t.bounds(w);
+            t.advance(w, w as u32, start, MIB);
+            t.on_flushed(w, start, MIB);
+            t.set_rate_for_test(w, rate, rate);
+        }
+        t
+    }
+
+    fn who_gives_way(t: &SegmentTable) -> Vec<u32> {
+        (0..8).filter(|w| t.gives_way(*w)).collect()
+    }
+
+    #[test]
+    fn the_watched_place_is_taken_first() {
+        let t = eight_at_work([MIB; 8]);
+        let place = 333 * MIB + 70_001;
+        t.watch(Some(place), false);
+        let [w] = who_gives_way(&t)[..] else { panic!() };
+        let seg = (0..8).find(|s| *s == w as usize).unwrap();
+        t.release(seg, w, false);
+        let (a, _) = t.acquire_at(w, MIB, true).unwrap();
+        assert_eq!(a.cursor, align_down(place));
+        check_partition(&t, 800 * MIB);
+        // It is on its way now: nobody else has to stop.
+        assert!(who_gives_way(&t).is_empty());
+        t.watch(Some(place + 1000), false);
+        assert!(who_gives_way(&t).is_empty());
+        // Without a watcher everything is as always.
+        t.watch(None, false);
+        assert!(who_gives_way(&t).is_empty());
+    }
+
+    #[test]
+    fn one_connection_gives_way() {
+        // The third is the slowest, so its part would be done last.
+        let t = eight_at_work([MIB, MIB, MIB / 8, MIB, MIB, MIB, MIB, MIB]);
+        let (_, pos, _) = t.bounds(5);
+        // Just ahead of a connection: it gets there by itself.
+        t.watch(Some(pos + 300 * 1024), false);
+        assert!(who_gives_way(&t).is_empty());
+        // Far ahead of it: somebody has to go there.
+        t.watch(Some(pos + 20 * MIB), false);
+        assert_eq!(who_gives_way(&t), [2]);
+        // What is there already is skipped.
+        let (start, ..) = t.bounds(4);
+        t.watch(Some(start + 5), false);
+        assert!(who_gives_way(&t).is_empty());
+    }
+
+    #[test]
+    fn only_the_last_place_counts() {
+        let t = eight_at_work([MIB; 8]);
+        for i in 0..50 {
+            t.watch(Some((i * 97 % 700) * MIB + 40 * MIB), false);
+            assert!(who_gives_way(&t).len() <= 1);
+        }
+        t.watch(Some(555 * MIB), false);
+        let [w] = who_gives_way(&t)[..] else { panic!() };
+        t.release(w as usize, w, false);
+        assert_eq!(t.acquire_at(w, MIB, true).unwrap().0.cursor, 555 * MIB);
+    }
+
+    #[test]
+    fn a_hungry_watcher_gets_help_near_the_place() {
+        let t = eight_at_work([200 * 1024; 8]);
+        let place = 420 * MIB;
+        t.watch(Some(place), false);
+        for round in 0..4 {
+            let [w] = who_gives_way(&t)[..] else {
+                panic!("round {round}")
+            };
+            let seg = t.seg_of(w).unwrap();
+            t.release(seg, w, false);
+            let (a, _) = t.acquire_at(w, 200 * 1024, true).unwrap();
+            assert!(
+                (place..place + AHEAD).contains(&a.cursor),
+                "{round}: {}",
+                a.cursor
+            );
+            check_partition(&t, 800 * MIB);
+            t.watch(Some(place), true);
+        }
+    }
+
+    #[test]
+    fn those_that_stand_still_are_not_asked() {
+        let t = eight_at_work([MIB; 8]);
+        let now = Instant::now();
+        t.tick(now);
+        t.tick(now + STALLED);
+        t.watch(Some(777 * MIB), false);
+        assert!(who_gives_way(&t).is_empty());
+    }
+
+    #[test]
+    fn a_connection_that_stands_still_at_the_place_is_raced() {
+        let t = eight_at_work([MIB; 8]);
+        // The third stands still from here on; the reader has all it brought.
+        let now = Instant::now();
+        t.tick(now);
+        for w in [0, 1, 3, 4, 5, 6, 7] {
+            let seg = t.seg_of(w).unwrap();
+            let at = t.bounds(seg).1;
+            t.advance(seg, w, at, 64 * 1024);
+        }
+        t.tick(now + STALLED);
+        let still = t.seg_of(2).unwrap();
+        let (_, at, end) = t.bounds(still);
+        t.watch(Some(at), false);
+        let [w] = who_gives_way(&t)[..] else {
+            panic!("nobody comes to help")
+        };
+        assert_ne!(w, 2);
+        t.release(t.seg_of(w).unwrap(), w, false);
+        let (a, kind) = t.acquire_at(w, MIB, false).unwrap();
+        assert_eq!((a.seg, a.cursor, a.race), (still, at, true));
+        assert_eq!(kind, AcquireKind::Race { end });
+        // One at that place is enough: nobody else is sent away for it, and what the others
+        // are told to do from now on they can do.
+        t.watch(Some(at), false);
+        assert!(who_gives_way(&t).is_empty());
+        for _ in 0..12 {
+            t.watch(Some(at), true);
+            let Some(&w) = who_gives_way(&t).first() else {
+                break;
+            };
+            t.release(t.seg_of(w).unwrap(), w, false);
+            let (a, _) = t.acquire_at(w, MIB, true).unwrap();
+            assert!((at..at + AHEAD).contains(&a.cursor), "{}", a.cursor);
+        }
+        check_partition(&t, 800 * MIB);
+    }
+
+    #[test]
+    fn somebody_else_is_asked_when_one_does_not_obey() {
+        let t = eight_at_work([MIB; 8]);
+        t.watch(Some(420 * MIB), false);
+        let [first] = who_gives_way(&t)[..] else {
+            panic!("nobody is asked")
+        };
+        // Its server refuses it, or it waits for a retry.
+        t.set_retrying(t.seg_of(first).unwrap(), true);
+        t.watch(Some(420 * MIB), false);
+        let [second] = who_gives_way(&t)[..] else {
+            panic!("nobody else is asked")
+        };
+        assert_ne!(first, second);
+        // Or it ends without taking new work.
+        t.release(t.seg_of(second).unwrap(), second, false);
+        assert!(!t.gives_way(second));
+        t.watch(Some(420 * MIB), false);
+        assert_eq!(who_gives_way(&t).len(), 1);
+    }
+
+    #[test]
+    fn one_that_never_worked_is_asked_last() {
+        let t = eight_at_work([MIB, MIB, MIB, 0, MIB, MIB, MIB, MIB]);
+        t.watch(Some(777 * MIB), false);
+        assert!(!t.gives_way(3) && who_gives_way(&t).len() == 1);
+    }
+
+    #[test]
+    fn one_stream_cannot_jump() {
+        let t = SegmentTable::new(Some(100 * MIB), MIB, false);
+        let (a, _) = t.acquire(0, false).unwrap();
+        t.watch(Some(50 * MIB), true);
+        assert!(!t.gives_way(0));
+        t.release(a.seg, 0, false);
+        assert_eq!(t.acquire(0, false).unwrap().0.cursor, 0);
+    }
+
+    #[test]
+    fn what_is_written_is_known() {
+        let t = SegmentTable::new(Some(10 * MIB), MIB, true);
+        let (a, _) = t.acquire(0, false).unwrap();
+        let (b, _) = t.acquire(1, false).unwrap();
+        assert_eq!((a.cursor, b.cursor), (0, 5 * MIB));
+        t.advance(a.seg, 0, 0, 2 * MIB);
+        assert_eq!(t.written_from(0), 0, "received isn't written");
+        t.on_flushed(a.seg, 0, MIB);
+        t.advance(b.seg, 1, 5 * MIB, MIB);
+        t.on_flushed(b.seg, 5 * MIB, MIB);
+        assert_eq!((t.written_from(0), t.written_from(1000)), (MIB, MIB - 1000));
+        assert_eq!((t.written_from(MIB), t.written_from(10 * MIB)), (0, 0));
+        assert_eq!(t.written_ranges(), [0..MIB, 5 * MIB..6 * MIB]);
+        // Across two parts.
+        t.advance(a.seg, 0, 2 * MIB, 3 * MIB);
+        t.on_flushed(a.seg, MIB, 4 * MIB);
+        assert_eq!(t.written_from(10), 6 * MIB - 10);
+        let whole = 0..6 * MIB;
+        assert_eq!(t.written_ranges(), [whole]);
     }
 
     #[test]
@@ -1017,5 +1617,120 @@ mod tests {
         assert_eq!(a.cursor, MIB + 10);
         assert!(t.claim(1, 2).is_none());
         assert_eq!(t.durable_states(), states);
+    }
+
+    /// Downloads `total` bytes in simulated time over connections of fixed `rates` (bytes/s)
+    /// and returns the seconds it took.
+    /// `frozen`: this worker's connection stops delivering after so many seconds.
+    fn simulate(total: u64, rates: &[u64], frozen: Option<(usize, f64)>) -> f64 {
+        const DT: f64 = 0.05;
+        let t = SegmentTable::new(Some(total), MIB, true);
+        let t0 = Instant::now();
+        // (assignment, cursor, end of the current request)
+        let mut work: Vec<Option<(Assignment, u64, u64)>> = vec![None; rates.len()];
+        let mut known = vec![0u64; rates.len()];
+        for step in 0..100_000u32 {
+            if t.all_done() {
+                check_partition_received(&t, total);
+                return f64::from(step) * DT;
+            }
+            if step % 5 == 0 {
+                t.tick(t0 + std::time::Duration::from_secs_f64(f64::from(step) * DT));
+            }
+            for (w, rate) in rates.iter().enumerate() {
+                let id = w as WorkerId;
+                if work[w].is_none() {
+                    work[w] = t
+                        .acquire_at(id, known[w], true)
+                        .map(|(a, _)| (a, a.cursor, 0));
+                }
+                let Some((a, cursor, req_end)) = work[w].as_mut() else {
+                    continue;
+                };
+                if *cursor >= *req_end {
+                    *req_end = t.end_of(a.seg).min(*cursor + (4 * MIB).max(2 * rate));
+                    if !a.race {
+                        t.set_request_end(a.seg, id, *req_end);
+                    }
+                }
+                let stuck = frozen.is_some_and(|(f, at)| f == w && f64::from(step) * DT >= at);
+                let n = if stuck { 0 } else { (*rate as f64 * DT) as u64 };
+                let adv = t.advance(a.seg, id, *cursor, n.min(*req_end - *cursor));
+                *cursor += adv.accept;
+                if adv.stop {
+                    known[w] = *rate;
+                    work[w] = None;
+                }
+            }
+        }
+        panic!("never finished");
+    }
+
+    fn check_partition_received(t: &SegmentTable, total: u64) {
+        assert_eq!(t.downloaded(), total);
+        let views = t.views();
+        let mut expect = 0;
+        for v in &views {
+            assert_eq!(v.start, expect, "gap/overlap");
+            expect = v.end;
+        }
+        assert_eq!(expect, total);
+    }
+
+    #[test]
+    fn uneven_connections_finish_together() {
+        const K: u64 = 1024;
+        let mix = [
+            512, 512, 4096, 4096, 4096, 2048, 2048, 2048, 4096, 1024, 4096, 4096, 512, 4096, 1024,
+            512,
+        ];
+        for (name, total, rates) in [
+            ("mixed", 128 * MIB, mix.map(|r| r * K).to_vec()),
+            (
+                "one fast",
+                64 * MIB,
+                vec![8 * MIB, 256 * K, 256 * K, 256 * K],
+            ),
+            (
+                "one slow",
+                128 * MIB,
+                [vec![50 * K], vec![8 * MIB; 7]].concat(),
+            ),
+            ("even", 128 * MIB, vec![2 * MIB; 8]),
+            ("two", 40 * MIB, vec![4 * MIB, MIB]),
+        ] {
+            let ideal = total as f64 / rates.iter().sum::<u64>() as f64;
+            let took = simulate(total, &rates, None);
+            assert!(
+                took <= ideal * 1.12 + 0.5,
+                "{name}: {took:.2} s, ideal {ideal:.2} s"
+            );
+        }
+    }
+
+    #[test]
+    fn equally_slow_connections_are_not_split_below_the_minimum() {
+        // The line itself is slow: more connections would only fetch bytes twice.
+        let t = SegmentTable::new(Some(6 * MIB), MIB, true);
+        for w in 0..4 {
+            t.acquire(w, true).unwrap();
+        }
+        for i in 0..4 {
+            t.set_rate_for_test(i, 512 * 1024, 512 * 1024);
+        }
+        assert!(!t.has_work(true));
+        assert!(t.acquire(9, true).is_none());
+        // One of them far slower than the others: its rest is worth sharing.
+        t.set_rate_for_test(2, 100 * 1024, 512 * 1024);
+        assert!(t.has_work(true));
+    }
+
+    #[test]
+    fn a_frozen_connection_does_not_hold_up_the_end() {
+        // 1 s without it; noticing takes a second, fetching its rest again little.
+        for at in [0.2, 0.5, 0.9] {
+            let took = simulate(128 * MIB, &[8 * MIB; 16], Some((3, at)));
+            assert!(took <= 2.6, "frozen at {at} s: {took:.2} s");
+        }
     }
 }

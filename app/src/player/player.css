@@ -1,0 +1,82 @@
+/* The film window. Its ground is clear: the film is drawn by VLC in a layer below. */
+:root {
+  color-scheme: dark;
+  --ink: #fff;
+  --soft: rgb(255 255 255 / 0.68);
+  --faint: rgb(255 255 255 / 0.2);
+  --panel: rgb(30 30 32 / 0.96);
+  --accent: #0a84ff;
+  font: 13px/1.35 system-ui, -apple-system, sans-serif;
+}
+* { box-sizing: border-box; margin: 0; }
+html, body, #root, .film { height: 100%; }
+body { background: transparent; color: var(--ink); overflow: hidden; user-select: none; -webkit-user-select: none; cursor: default; }
+button { font: inherit; color: inherit; background: none; border: 0; padding: 0; }
+:focus { outline: none; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+
+.film { position: relative; }
+.film[data-controls="false"] { cursor: none; }
+.picture { position: absolute; inset: 0; }
+
+.title, .bar { position: absolute; inset-inline: 0; transition: opacity 0.2s ease; }
+.film[data-controls="false"] :is(.title, .bar) { opacity: 0; pointer-events: none; }
+.title {
+  top: 0; height: 64px; padding: 7px 84px 0; text-align: center; font-weight: 600;
+  background: linear-gradient(rgb(0 0 0 / 0.55), rgb(0 0 0 / 0.2) 55%, transparent);
+}
+.title bdi { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.bar { bottom: 0; padding: 40px 16px 10px; background: linear-gradient(transparent, rgb(0 0 0 / 0.3) 40%, rgb(0 0 0 / 0.7)); pointer-events: none; }
+.bar > * { pointer-events: auto; }
+
+.line { position: relative; height: 20px; display: flex; align-items: center; border-radius: 4px; }
+.track { position: relative; width: 100%; height: 4px; border-radius: 2px; background: var(--faint); overflow: hidden; }
+.track i { position: absolute; inset-block: 0; }
+.there { background: rgb(255 255 255 / 0.42); }
+.seen { left: 0; background: var(--accent); }
+.knob { position: absolute; width: 12px; height: 12px; margin-left: -6px; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgb(0 0 0 / 0.5); }
+.over { position: absolute; bottom: 22px; transform: translateX(-50%); padding: 2px 6px; border-radius: 5px; background: var(--panel); font-variant-numeric: tabular-nums; pointer-events: none; }
+
+.row { display: flex; align-items: center; gap: 4px; margin-top: 2px; }
+.space { flex: 1; }
+.time { margin-inline-start: 6px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.time i { font-style: normal; color: var(--soft); }
+.button { display: grid; place-items: center; min-width: 34px; height: 34px; border-radius: 8px; }
+.button b { font-weight: 600; font-variant-numeric: tabular-nums; }
+.button:hover, .button[aria-expanded="true"] { background: rgb(255 255 255 / 0.14); }
+.button:active { background: rgb(255 255 255 / 0.22); }
+.button[data-on="true"] { color: #64b0ff; }
+.volume { appearance: none; -webkit-appearance: none; width: 84px; height: 20px; margin-inline-end: 6px; background: none; }
+.volume::-webkit-slider-runnable-track { height: 4px; border-radius: 2px; background: linear-gradient(90deg, #fff var(--at), var(--faint) var(--at)); }
+.volume::-webkit-slider-thumb { -webkit-appearance: none; width: 12px; height: 12px; margin-top: -4px; border-radius: 50%; background: #fff; }
+
+.pick { position: relative; }
+.menu {
+  position: absolute; bottom: 42px; right: 0; min-width: 160px; max-width: 320px; max-height: min(320px, 60vh); overflow: auto;
+  padding: 5px; border-radius: 10px; background: var(--panel); box-shadow: 0 0 0 0.5px rgb(255 255 255 / 0.16), 0 10px 30px rgb(0 0 0 / 0.5);
+  animation: comes 0.14s ease-out;
+}
+.menu button { display: block; width: 100%; padding: 6px 10px 6px 28px; border-radius: 6px; text-align: start; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; position: relative; }
+.menu[dir="rtl"] button { padding: 6px 28px 6px 10px; }
+.menu button:is(:hover, :focus-visible) { background: var(--accent); outline: none; }
+.menu button[aria-checked="true"]::before { content: "✓"; position: absolute; inset-inline-start: 10px; }
+.menu hr { margin: 5px 10px; border: 0; border-top: 1px solid var(--faint); }
+
+.says, .hint { position: absolute; border-radius: 12px; background: var(--panel); animation: comes 0.18s ease-out; }
+.says {
+  inset: 0; margin: auto; width: fit-content; height: fit-content; max-width: min(420px, 86%); padding: 16px 20px;
+  display: flex; flex-direction: column; align-items: center; gap: 8px; text-align: center;
+}
+.says p { font-size: 14px; font-weight: 600; }
+.says small { font-size: 12px; color: var(--soft); overflow-wrap: anywhere; }
+.says button { margin-top: 4px; padding: 6px 16px; border-radius: 7px; background: var(--accent); font-weight: 600; }
+.says button:hover { filter: brightness(1.12); }
+.hint { bottom: 96px; inset-inline: 0; margin: auto; width: fit-content; max-width: 86%; padding: 8px 14px; text-align: center; }
+.turns { width: 22px; height: 22px; border-radius: 50%; border: 2.5px solid var(--faint); border-top-color: #fff; animation: turns 0.8s linear infinite; }
+
+@keyframes turns { to { transform: rotate(1turn); } }
+@keyframes comes { from { opacity: 0; transform: translateY(4px); } }
+.still *, .still *::before { transition: none !important; animation-duration: 0s !important; }
+.still .turns { border-top-color: var(--faint); }
+
+@media (max-width: 560px) { .volume { display: none; } }

@@ -1,0 +1,820 @@
+{
+  "extensionName": {
+    "message": "ADM İndirme Yöneticisi"
+  },
+  "extensionDescription": {
+    "message": "İndirmeleri, videoları ve bağlantıları ADM’ye verir."
+  },
+  "extensionOptions": {
+    "message": "ADM — Eklenti ayarları"
+  },
+  "downloadManager": {
+    "message": "İndirme yöneticisi"
+  },
+  "connected": {
+    "message": "Bağlı"
+  },
+  "checking": {
+    "message": "Bakılıyor…"
+  },
+  "notConnected": {
+    "message": "Bağlı değil"
+  },
+  "integrationMissing": {
+    "message": "Tarayıcı bağlantısı kurulu değil"
+  },
+  "prismUnreachable": {
+    "message": "ADM’ye ulaşılamıyor"
+  },
+  "repairHint": {
+    "message": "Çözüm: ADM › Ayarlar › Tarayıcı entegrasyonu bölümünü aç ve Onar’a bas."
+  },
+  "startOrRepairHint": {
+    "message": "ADM’yi başlat ya da ADM › Ayarlar › Tarayıcı entegrasyonu › Onar’a bas. O zamana kadar dosyaları tarayıcı indirir."
+  },
+  "details": {
+    "message": "Ayrıntı: $value1$",
+    "placeholders": {
+      "value1": {
+        "content": "$1"
+      }
+    }
+  },
+  "startPrism": {
+    "message": "ADM’yi başlat"
+  },
+  "retry": {
+    "message": "Yeniden dene"
+  },
+  "captureDownloads": {
+    "message": "İndirmeleri yakala"
+  },
+  "disabledInSettings": {
+    "message": "Ayarlardan kapatılmış"
+  },
+  "capturePaused": {
+    "message": "Durduruldu: dosyaları tarayıcı indiriyor"
+  },
+  "matchingOpenInPrism": {
+    "message": "Uygun dosyalar ADM’de açılır"
+  },
+  "pauseCapture": {
+    "message": "Yakalamayı durdur"
+  },
+  "mediaOnPage": {
+    "message": "Bu sayfadaki medya"
+  },
+  "download": {
+    "message": "İndir"
+  },
+  "noMedia": {
+    "message": "Henüz bir şey bulunmadı"
+  },
+  "playMediaHint": {
+    "message": "Sayfada bir video ya da ses oynat, burada görünür."
+  },
+  "allLinks": {
+    "message": "Bütün bağlantılar"
+  },
+  "allImages": {
+    "message": "Bütün resimler"
+  },
+  "allVideos": {
+    "message": "Bütün videolar"
+  },
+  "openPrism": {
+    "message": "ADM’yi aç"
+  },
+  "options": {
+    "message": "Ayarlar"
+  },
+  "sentToPrism": {
+    "message": "ADM’ye gönderildi"
+  },
+  "sentOne": {
+    "message": "1 öğe ADM’ye gönderildi"
+  },
+  "sentMany": {
+    "message": "$value1$ öğe ADM’ye gönderildi",
+    "placeholders": {
+      "value1": {
+        "content": "$1"
+      }
+    }
+  },
+  "nothingFound": {
+    "message": "Bu sayfada bir şey bulunamadı"
+  },
+  "somethingWentWrong": {
+    "message": "Bir şey ters gitti"
+  },
+  "extensionRestarting": {
+    "message": "Eklenti yeniden başlıyor, tekrar dene"
+  },
+  "browserIntegration": {
+    "message": "ADM tarayıcı bağlantısı"
+  },
+  "settingsFollowApp": {
+    "message": "Ayarlar ADM uygulamasından gelir."
+  },
+  "syncFromPrism": {
+    "message": "ADM’den al"
+  },
+  "captureHint": {
+    "message": "Uygun indirmeleri tarayıcı yerine ADM indirir."
+  },
+  "showVideoButton": {
+    "message": "Videolarda damlayı göster"
+  },
+  "showVideoButtonHint": {
+    "message": "Bir videonun üstüne gelince görünür."
+  },
+  "smallButton": {
+    "message": "Küçük damla"
+  },
+  "smallButtonHint": {
+    "message": "Videonun daha azını kaplar."
+  },
+  "movableButton": {
+    "message": "Damlayı taşıyabileyim"
+  },
+  "movableButtonHint": {
+    "message": "Oynatıcının düğmelerini kapatmayan bir yere sürükle. ADM yerini her site için hatırlar."
+  },
+  "savedPositions": {
+    "message": "Hatırlanan yerler"
+  },
+  "savedPositionsHint": {
+    "message": "Damlayı taşıdığın siteler."
+  },
+  "removeSelected": {
+    "message": "Seçilenleri kaldır"
+  },
+  "dragToMove": {
+    "message": "Taşımak için sürükle"
+  },
+  "bypassKey": {
+    "message": "Atlama tuşu"
+  },
+  "bypassKeyHint": {
+    "message": "Bağlantıya tıklarken bu tuşu basılı tutarsan dosyayı tarayıcı indirir."
+  },
+  "holdToCapture": {
+    "message": "Yalnız tuşla yakala"
+  },
+  "holdToCaptureHint": {
+    "message": "Tarayıcı her zamanki gibi indirir; ADM’ye göndermek için tıklarken tuşu basılı tut. Yukarıda Yok dışında bir tuş seçili olmalı."
+  },
+  "none": {
+    "message": "Yok"
+  },
+  "captureFileTypes": {
+    "message": "Yakalanacak dosya türleri"
+  },
+  "captureFileTypesHint": {
+    "message": "Uzantıları boşlukla ayır. Joker kullanılabilir (örneğin $value1$).",
+    "placeholders": {
+      "value1": {
+        "content": "$1"
+      }
+    }
+  },
+  "captureMimeTypes": {
+    "message": "Yakalanacak MIME türleri"
+  },
+  "captureMimeTypesHint": {
+    "message": "Her satıra bir tane. $value1$, $value2$ ya da $value3$ ile bitenler başlangıç sayılır.",
+    "placeholders": {
+      "value1": {
+        "content": "$1"
+      },
+      "value2": {
+        "content": "$2"
+      },
+      "value3": {
+        "content": "$3"
+      }
+    }
+  },
+  "minSize": {
+    "message": "En küçük boyut (KB)"
+  },
+  "minSizeHint": {
+    "message": "Boyutu bilinen daha küçük dosyalar tarayıcıda kalır. 0 = sınır yok."
+  },
+  "excludeSites": {
+    "message": "Bu sitelerde hiç yakalama"
+  },
+  "excludeSitesHint": {
+    "message": "Her satıra bir tane: $value1$, $value2$ ya da $value3$.",
+    "placeholders": {
+      "value1": {
+        "content": "$1"
+      },
+      "value2": {
+        "content": "$2"
+      },
+      "value3": {
+        "content": "$3"
+      }
+    }
+  },
+  "videoSites": {
+    "message": "ADM’nin okuduğu siteler (kalite listesi)"
+  },
+  "videoSitesHint": {
+    "message": "Bu sitelerde damla, kaliteleri uygulamaya sorar."
+  },
+  "resetDefaults": {
+    "message": "Varsayılana dön"
+  },
+  "save": {
+    "message": "Kaydet"
+  },
+  "localOverridesApp": {
+    "message": "Ayarlar ADM uygulamasından geliyor$value1$. Burada kaydedersen bu tarayıcıda bunlar geçerli olur.",
+    "placeholders": {
+      "value1": {
+        "content": "$1"
+      }
+    }
+  },
+  "usingLocalSettings": {
+    "message": "Bu tarayıcının kendi ayarları kullanılıyor. “ADM’den al” uygulamanın ayarlarına döndürür."
+  },
+  "saved": {
+    "message": "Kaydedildi."
+  },
+  "couldNotSave": {
+    "message": "Kaydedilemedi."
+  },
+  "defaultsRestored": {
+    "message": "Varsayılanlar geldi. Kalması için Kaydet’e bas."
+  },
+  "askingPrism": {
+    "message": "ADM’ye soruluyor…"
+  },
+  "settingsSynced": {
+    "message": "Ayarlar ADM’den alındı."
+  },
+  "syncFailed": {
+    "message": "ADM’ye ulaşılamadı: $value1$. Uygulama açık mı?",
+    "placeholders": {
+      "value1": {
+        "content": "$1"
+      }
+    }
+  },
+  "noAnswer": {
+    "message": "cevap yok"
+  },
+  "downloadWithPrism": {
+    "message": "ADM ile indir"
+  },
+  "downloadSelectionWithPrism": {
+    "message": "Seçimdeki bağlantıları ADM ile indir"
+  },
+  "downloadAllLinksWithPrism": {
+    "message": "Bütün bağlantıları ADM ile indir"
+  },
+  "downloadAllImagesWithPrism": {
+    "message": "Bütün resimleri ADM ile indir"
+  },
+  "downloadAllVideosWithPrism": {
+    "message": "Bütün videoları ADM ile indir"
+  },
+  "downloadThisVideo": {
+    "message": "Bu videoyu ADM ile indir"
+  },
+  "hidePrismForVideo": {
+    "message": "Bu videoda ADM’yi gizle"
+  },
+  "hidePrismUntilReload": {
+    "message": "Sayfa yenilenene kadar bu videoda ADM’yi gizle"
+  },
+  "findingQualities": {
+    "message": "Kaliteler aranıyor…"
+  },
+  "bestQuality": {
+    "message": "En iyisi"
+  },
+  "downloadBeforeList": {
+    "message": "Listeyi beklemeden hemen indir"
+  },
+  "detected": {
+    "message": "Bulunan"
+  },
+  "overlayRestarting": {
+    "message": "Eklenti yeniden başlıyor, birazdan tekrar dene."
+  },
+  "thisVideo": {
+    "message": "Bu video"
+  },
+  "video": {
+    "message": "Video"
+  },
+  "audioOnly": {
+    "message": "Yalnızca ses"
+  },
+  "audio": {
+    "message": "Ses"
+  },
+  "stream": {
+    "message": "Yayın"
+  },
+  "otherStreams": {
+    "message": "Sayfadaki diğerleri"
+  },
+  "streamsOnPage": {
+    "message": "Bu sayfada bulunanlar"
+  },
+  "noStreams": {
+    "message": "Henüz indirilecek bir şey yok. Videoyu oynatıp tekrar dene."
+  },
+  "sending": {
+    "message": "Gönderiliyor…"
+  },
+  "prismUnavailable": {
+    "message": "ADM’ye ulaşılamadı"
+  },
+  "failed": {
+    "message": "Olmadı"
+  },
+  "couldNotReachPrism": {
+    "message": "ADM’ye ulaşılamadı"
+  },
+  "badgeUnreachable": {
+    "message": "ulaşılamıyor"
+  },
+  "badgeMissing": {
+    "message": "tarayıcı bağlantısı kurulu değil"
+  },
+  "downloadKept": {
+    "message": "dosyayı tarayıcı indiriyor ($value1$)",
+    "placeholders": {
+      "value1": {
+        "content": "$1"
+      }
+    }
+  },
+  "videoIntegrationMissing": {
+    "message": "Tarayıcı bağlantısı kurulu değil: ADM › Ayarlar › Tarayıcı entegrasyonu bölümünü aç."
+  },
+  "videoPrismNotRunning": {
+    "message": "ADM açık değil. Sayfada bulunanlar gösteriliyor."
+  },
+  "videoProbeTimeout": {
+    "message": "ADM bu sayfayı okurken çok bekledi. Sayfada bulunanlar gösteriliyor."
+  },
+  "videoCookiesFailed": {
+    "message": "ADM tarayıcının çerezlerini okuyamadı (Ayarlar › Video ve akışlar › Tarayıcı çerezleri). Sayfada bulunanlar gösteriliyor."
+  },
+  "videoLoginRequired": {
+    "message": "Bu video için giriş gerekiyor: bu tarayıcıda siteye giriş yapıp tekrar dene."
+  },
+  "videoFormatsFailed": {
+    "message": "ADM bu videonun kalitelerini alamadı. Sayfada bulunanlar gösteriliyor; bazıları yalnız görüntü ya da ses olabilir."
+  },
+  "videoSiteExcluded": {
+    "message": "ADM bu sitede kapalı (Bu sitelerde hiç yakalama)."
+  },
+  "videoNoFormats": {
+    "message": "ADM bu sayfada indirilecek bir kalite bulamadı."
+  },
+  "videoDeclined": {
+    "message": "ADM videoyu kabul etmedi"
+  },
+  "mediaGone": {
+    "message": "bu öğe artık yok (sayfa mı değişti?)"
+  },
+  "clearMedia": {
+    "message": "Temizle"
+  },
+  "clearMediaHint": {
+    "message": "Listeyi temizler. Sayfanın bundan sonra oynattıkları yeniden görünür."
+  },
+  "quality": {
+    "message": "Kalite"
+  },
+  "withSubtitles": {
+    "message": "Altyazısıyla"
+  },
+  "takePart": {
+    "message": "Bir bölümünü al"
+  },
+  "allQualities": {
+    "message": "Bütün kaliteler"
+  },
+  "showInFolder": {
+    "message": "Klasörünü aç"
+  },
+  "haveAlready": {
+    "message": "Bunu zaten indirmişsin"
+  },
+  "pause": {
+    "message": "Duraklat"
+  },
+  "resume": {
+    "message": "Sürdür"
+  },
+  "partStart": {
+    "message": "Başı"
+  },
+  "partEnd": {
+    "message": "Sonu"
+  },
+  "partNow": {
+    "message": "Şu anki an"
+  },
+  "partGet": {
+    "message": "Bu bölümü indir · $value1$",
+    "placeholders": {
+      "value1": {
+        "content": "$1"
+      }
+    }
+  },
+  "partNotReady": {
+    "message": "Videoyu bir an oynat, sonra bölümü seç."
+  },
+  "back": {
+    "message": "Geri"
+  },
+  "foundMany": {
+    "message": "Bu sayfada $value1$ şey var",
+    "placeholders": {
+      "value1": {
+        "content": "$1"
+      }
+    }
+  },
+  "foundOne": {
+    "message": "Bu sayfada 1 şey var"
+  },
+  "foundNone": {
+    "message": "Burada henüz bir şey yok"
+  },
+  "siteOff": {
+    "message": "Bu sitede kapalı"
+  },
+  "siteSwitch": {
+    "message": "Bu sitede ADM’yi kullan"
+  },
+  "siteOffHint": {
+    "message": "Sayfada ne olduğunu görmek için yukarıdan aç."
+  },
+  "all": {
+    "message": "Hepsi"
+  },
+  "images": {
+    "message": "Resim"
+  },
+  "pickHint": {
+    "message": "İstediklerine tıkla"
+  },
+  "getOne": {
+    "message": "Bunu indir"
+  },
+  "getMany": {
+    "message": "$value1$ tanesini indir",
+    "placeholders": {
+      "value1": {
+        "content": "$1"
+      }
+    }
+  },
+  "pickAll": {
+    "message": "Hepsini seç"
+  },
+  "pickNone": {
+    "message": "Seçimi kaldır"
+  },
+  "lasso": {
+    "message": "Kement"
+  },
+  "lassoHint": {
+    "message": "İstediğin resimlerin etrafını çiz"
+  },
+  "lassoHintMore": {
+    "message": "Kaydırıp yeniden çizerek ekleyebilirsin"
+  },
+  "lassoOne": {
+    "message": "1 resim seçtin"
+  },
+  "lassoMany": {
+    "message": "$value1$ resim seçtin",
+    "placeholders": {
+      "value1": {
+        "content": "$1"
+      }
+    }
+  },
+  "lassoEmpty": {
+    "message": "Orada resim yok. Yeniden çiz."
+  },
+  "largestVersions": {
+    "message": "En büyük hâlleri"
+  },
+  "asZip": {
+    "message": "ZIP yap"
+  },
+  "cancel": {
+    "message": "Vazgeç"
+  },
+  "cannotHere": {
+    "message": "Tarayıcı bu sayfada buna izin vermiyor"
+  },
+  "tonight": {
+    "message": "Gece indir"
+  },
+  "tonightHint": {
+    "message": "Bilgisayar açıksa 01.00’de başlar"
+  },
+  "tonightOk": {
+    "message": "Gece inecek"
+  },
+  "links": {
+    "message": "Bağlantılar"
+  },
+  "runningNow": {
+    "message": "Şu an iniyor"
+  },
+  "waiting": {
+    "message": "Sırada"
+  },
+  "paused": {
+    "message": "Duraklatıldı"
+  },
+  "preparing": {
+    "message": "Hazırlanıyor"
+  },
+  "timeLeft": {
+    "message": "$value1$ kaldı",
+    "placeholders": {
+      "value1": {
+        "content": "$1"
+      }
+    }
+  },
+  "moreInApp": {
+    "message": "ADM’de $value1$ tane daha",
+    "placeholders": {
+      "value1": {
+        "content": "$1"
+      }
+    }
+  },
+  "fileForMac": {
+    "message": "Mac’in için olanı buldum"
+  },
+  "fileForWindows": {
+    "message": "Windows bilgisayarın için olanı buldum"
+  },
+  "fileForLinux": {
+    "message": "Linux bilgisayarın için olanı buldum"
+  },
+  "fileForAndroid": {
+    "message": "Telefonun için olanı buldum"
+  },
+  "fileOutOf": {
+    "message": "$value1$ dosyadan doğru olan bu",
+    "placeholders": {
+      "value1": {
+        "content": "$1"
+      }
+    }
+  },
+  "fileChipUnsure": {
+    "message": "Apple işlemcili Mac’ler için. Eski, Intel işlemcili Mac’te başkasını seç."
+  },
+  "chooseOther": {
+    "message": "Başkasını seç"
+  },
+  "hideThis": {
+    "message": "Gizle"
+  },
+  "fileHelper": {
+    "message": "Doğru dosyayı göster"
+  },
+  "fileHelperHint": {
+    "message": "Her bilgisayar türü için ayrı dosya olan sayfalarda, seninkine uyanı gösterir. Açılan PDF’lerde indirmeyi önerir."
+  },
+  "pdfOpen": {
+    "message": "Bu PDF’i indir"
+  },
+  "freezePage": {
+    "message": "Sayfayı dondur"
+  },
+  "freezeHint": {
+    "message": "Sayfa tek dosya olur: internetsiz açılır, silinse de sende kalır."
+  },
+  "freezing": {
+    "message": "Sayfa alınıyor…"
+  },
+  "books": {
+    "message": "Kitaplar"
+  },
+  "files": {
+    "message": "Dosyalar"
+  },
+  "format": {
+    "message": "Biçim"
+  },
+  "lookBehind": {
+    "message": "Bağlantılardaki kitapları da bul"
+  },
+  "lookBehindHint": {
+    "message": "Bu sayfanın bağlantı verdiği, aynı sitedeki en çok $value1$ sayfaya bakar.",
+    "placeholders": {
+      "value1": {
+        "content": "$1"
+      }
+    }
+  },
+  "lookingBehind": {
+    "message": "$value2$ sayfanın $value1$ tanesine bakıldı · $value3$ kitap",
+    "placeholders": {
+      "value1": {
+        "content": "$1"
+      },
+      "value2": {
+        "content": "$2"
+      },
+      "value3": {
+        "content": "$3"
+      }
+    }
+  },
+  "stopLooking": {
+    "message": "Dur"
+  },
+  "lookDone": {
+    "message": "$value1$ sayfaya bakıldı · $value2$ kitap bulundu",
+    "placeholders": {
+      "value1": {
+        "content": "$1"
+      },
+      "value2": {
+        "content": "$2"
+      }
+    }
+  },
+  "lookRefused": {
+    "message": "Site, sayfalarının programlarla okunmasına izin vermiyor."
+  },
+  "getBook": {
+    "message": "Bu kitabı indir"
+  },
+  "formatsMany": {
+    "message": "$value1$ biçim var",
+    "placeholders": {
+      "value1": {
+        "content": "$1"
+      }
+    }
+  },
+  "pdfDirect": {
+    "message": "PDF bağlantılarını doğrudan ADM’ye gönder"
+  },
+  "pdfDirectHint": {
+    "message": "Tıklayınca açılmaz, iner. Yalnız okumak istediğin PDF’ler de iner."
+  },
+  "getPaper": {
+    "message": "Bu makaleyi indir"
+  },
+  "browserTook": {
+    "message": "Bu site ADM’ye izin vermiyor"
+  },
+  "browserTookOne": {
+    "message": "Dosyayı tarayıcın indiriyor."
+  },
+  "browserTookMany": {
+    "message": "$value1$ dosyayı tarayıcın indiriyor.",
+    "placeholders": {
+      "value1": {
+        "content": "$1"
+      }
+    }
+  },
+  "browserRefused": {
+    "message": "Tarayıcın da bir dosyayı alamadı"
+  },
+  "browserRefusedHint": {
+    "message": "$value1$: sitede açıp oradan kaydet.",
+    "placeholders": {
+      "value1": {
+        "content": "$1"
+      }
+    }
+  },
+  "addSite": {
+    "message": "Bu siteyi kaynaklarıma ekle"
+  },
+  "addSiteHint": {
+    "message": "Bundan sonra ADM, Keşfet’te öteki kaynaklarınla birlikte onu da arar"
+  },
+  "siteIsSource": {
+    "message": "Kaynaklarında"
+  },
+  "siteBuiltIn": {
+    "message": "ADM bu siteyi zaten arıyor"
+  },
+  "teachAgain": {
+    "message": "Yeniden öğret"
+  },
+  "srcLooking": {
+    "message": "Siteye bakıyorum…"
+  },
+  "srcLookingHint": {
+    "message": "Aramasını bir iki sözle deniyorum. Henüz bir şey eklenmedi."
+  },
+  "srcFound": {
+    "message": "Bunları buldum. Doğru mu?"
+  },
+  "srcSends": {
+    "message": "Keşfet’te yazdığın sözler bu siteye de gider: $value1$",
+    "placeholders": {
+      "value1": {
+        "content": "$1"
+      }
+    }
+  },
+  "srcLocal": {
+    "message": "Yalnız bu sayfadaki liste. Aradığın sözler bu bilgisayarda kalır."
+  },
+  "srcNoFiles": {
+    "message": "Baktığım sayfalarda dosya görmedim. Sonuçları yine de sitede açabilirsin."
+  },
+  "srcReplaces": {
+    "message": "Daha önce öğrettiğinin yerine geçer."
+  },
+  "srcAdd": {
+    "message": "Ekle"
+  },
+  "srcReplace": {
+    "message": "Değiştir"
+  },
+  "srcWrong": {
+    "message": "Yanlış, göstereyim"
+  },
+  "srcNoSearch": {
+    "message": "Sitenin aramasını bulamadım"
+  },
+  "srcNoSearchHint": {
+    "message": "Sitede bir şey ara, sonra ADM’nin düğmesine yeniden bas."
+  },
+  "srcPageOnly": {
+    "message": "Yalnız bu sayfayı ekle"
+  },
+  "srcNoList": {
+    "message": "Sonuçları bulamadım"
+  },
+  "srcNoListHint": {
+    "message": "Birini göster: bir sonucun başlığına tıkla."
+  },
+  "srcShow": {
+    "message": "Göstereyim"
+  },
+  "srcClosed": {
+    "message": "Bu site programlara kapalı"
+  },
+  "srcDrawn": {
+    "message": "Bu sonuçları yalnız tarayıcı gösterebiliyor"
+  },
+  "srcInBrowser": {
+    "message": "Eklersen, Keşfet aramayı tarayıcında açar."
+  },
+  "srcTeach": {
+    "message": "Bir sonucun başlığına tıkla"
+  },
+  "srcTeachHint": {
+    "message": "Tıklayınca açılmaz. Esc vazgeçer."
+  },
+  "srcNotLink": {
+    "message": "Orada bağlantı yok. Bir sonucun başlığına tıkla"
+  },
+  "srcNotSearch": {
+    "message": "Arama bu değil"
+  },
+  "srcAdded": {
+    "message": "Kaynaklarına eklendi"
+  },
+  "srcAddedHint": {
+    "message": "ADM’de Keşfet’ten arayabilirsin."
+  },
+  "srcBusy": {
+    "message": "Site şu an meşgul"
+  },
+  "srcLater": {
+    "message": "Biraz sonra yeniden dene."
+  },
+  "srcSilent": {
+    "message": "Site yanıt vermedi"
+  },
+  "srcFailed": {
+    "message": "ADM bunu yapamadı"
+  },
+  "srcAgainPlease": {
+    "message": "ADM’nin düğmesine yeniden bas"
+  }
+}

@@ -106,6 +106,12 @@ pub(crate) struct EngineJob {
     detail: Mutex<Option<String>>,
 }
 
+impl EngineJob {
+    pub fn handle(&self) -> &DownloadHandle {
+        &self.handle
+    }
+}
+
 impl Job {
     pub fn serial(&self) -> u64 {
         match self {
@@ -1156,7 +1162,7 @@ impl VideoJob {
         };
         let mut info = match probe {
             Probe::Video(info) => info,
-            Probe::Playlist(_) => {
+            Probe::Playlist(_) | Probe::Gallery(_) => {
                 return Err(anyhow!(
                     "This address is a playlist; pick its videos in the video dialog"
                 ));
@@ -1519,6 +1525,14 @@ async fn prepare_video_tools(core: &Core) -> Result<()> {
             return Err(anyhow!("{e}"));
         }
         tracing::warn!("{e}; using the yt-dlp that is there");
+    }
+    Ok(())
+}
+
+/// yt-dlp and Deno, installed now if there are none: enough to read pages (no ffmpeg).
+pub(crate) async fn prepare_probe_tools(core: &Core) -> Result<()> {
+    if core.0.video.needs_probe_tools().await {
+        prepare_video_tools(core).await?;
     }
     Ok(())
 }
@@ -2188,14 +2202,18 @@ async fn run_probe_video(
     let video = &core.0.video;
     // Reading the formats needs yt-dlp and Deno, not ffmpeg: an ffmpeg download that broke off
     // made the window wait for all of ffmpeg again (#172). The download installs it.
-    if video.needs_probe_tools().await {
-        prepare_video_tools(core).await?;
+    prepare_probe_tools(core).await?;
+    if let Some(pictures) = super::pictures::of_page(core, page_url, &ctx).await? {
+        return Ok(serde_json::to_value(pictures)?);
     }
     // The qualities are listed by `current_choices`, for the settings at the time of asking.
-    let probe = video
-        .probe(page_url, &ctx)
-        .await
-        .map_err(|e| anyhow!("{e}"))?;
+    let probe = match video.probe(page_url, &ctx).await {
+        Ok(p) => p,
+        Err(e) => match super::pictures::instead_of_video(core, page_url, &ctx, &e).await {
+            Some(pictures) => pictures,
+            None => return Err(anyhow!("{e}")),
+        },
+    };
     Ok(serde_json::to_value(probe)?)
 }
 

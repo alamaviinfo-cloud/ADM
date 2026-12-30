@@ -12,7 +12,14 @@ Thumbs.db
 *.log
 !docs/research/**/*.log
 /dist-release
+/app/dist-player
+/app/src-tauri/player
 /app/src-tauri/binaries
 
 # Rendered films ship as release assets (too large for git)
 /marketing/video/*.mp4
+
+# The key behind the extension's ID: only the public half is in the repository
+/extension/keys/*.pem
+
+__pycache__

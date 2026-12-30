@@ -3,6 +3,7 @@
 use crate::windows;
 use prism_core::events::{BatchInfo, CaptureInfo, CaptureSource, VideoCapture};
 use prism_core::grabber::GrabberConfig;
+use prism_core::hub::topics;
 use prism_core::manager::{
     BatchDecision, Bootstrap, CaptureDecision, Core, ItemDetails, ItemPatch, NewItem, StartMode,
     VideoDecision,
@@ -56,6 +57,16 @@ pub struct AddUrlArgs {
 }
 
 /// Open the "Download File" dialog for a URL typed or pasted by the user.
+/// "Freeze the page": the page at this address as one HTML file.
+#[tauri::command]
+pub async fn freeze_page(core: State<'_, Core>, url: String) -> CmdResult<DownloadItem> {
+    let req = prism_core::manager::pages::PageRequest {
+        url,
+        ..Default::default()
+    };
+    core.freeze_page(req).await.map_err(|e| e.to_string())
+}
+
 #[tauri::command]
 pub async fn add_url(core: State<'_, Core>, args: AddUrlArgs) -> CmdResult<CaptureInfo> {
     let url = args.url.trim().to_string();
@@ -178,6 +189,17 @@ pub async fn confirm_video(core: State<'_, Core>, decision: VideoDecision) -> Cm
     core.confirm_video(decision).map(|v| v.len()).map_err(err)
 }
 
+/// The pictures picked from a post, album or profile.
+#[tauri::command]
+pub async fn confirm_pictures(
+    core: State<'_, Core>,
+    decision: prism_core::manager::pictures::PicturesDecision,
+) -> CmdResult<usize> {
+    core.confirm_pictures(decision)
+        .map(|v| v.len())
+        .map_err(err)
+}
+
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SubtitleArgs {
@@ -208,6 +230,292 @@ pub async fn add_subtitles(core: State<'_, Core>, args: SubtitleArgs) -> CmdResu
     core.add_items(vec![n], StartMode::Now)
         .map(|v| v.len())
         .map_err(err)
+}
+
+// ----- search inside videos -------------------------------------------------------------------
+
+#[tauri::command]
+pub async fn speech_status(
+    core: State<'_, Core>,
+) -> CmdResult<prism_core::transcripts::SpeechStatus> {
+    Ok(core.speech_status())
+}
+
+#[tauri::command]
+pub fn speech_jobs(core: State<'_, Core>) -> Vec<prism_core::transcripts::SpeechJob> {
+    core.speech_jobs()
+}
+
+/// Listens to files; returns how many were taken (others can't have speech).
+#[tauri::command]
+pub async fn make_searchable(core: State<'_, Core>, paths: Vec<PathBuf>) -> CmdResult<usize> {
+    Ok(core.make_searchable(paths))
+}
+
+#[tauri::command]
+pub fn speech_cancel(core: State<'_, Core>, path: PathBuf) {
+    core.speech_cancel(&path);
+}
+
+#[tauri::command]
+pub async fn unsearched_files(core: State<'_, Core>) -> CmdResult<Vec<PathBuf>> {
+    Ok(core.unsearched_files())
+}
+
+#[tauri::command]
+pub async fn searchable_files(
+    core: State<'_, Core>,
+) -> CmdResult<Vec<prism_core::transcripts::SearchableFile>> {
+    core.searchable_files().map_err(err)
+}
+
+#[tauri::command]
+pub async fn spoken_lines(core: State<'_, Core>, id: String) -> CmdResult<serde_json::Value> {
+    let lines = core.spoken_lines(&id).map_err(err)?;
+    serde_json::to_value(lines).map_err(err)
+}
+
+#[tauri::command]
+pub async fn search_spoken(
+    core: State<'_, Core>,
+    query: String,
+) -> CmdResult<Vec<prism_core::transcripts::SpokenHit>> {
+    core.search_spoken(&query).map_err(err)
+}
+
+#[tauri::command]
+pub async fn forget_transcript(core: State<'_, Core>, id: String) -> CmdResult<()> {
+    core.forget_transcript(&id).map_err(err)
+}
+
+#[tauri::command]
+pub async fn save_subtitles(core: State<'_, Core>, id: String) -> CmdResult<PathBuf> {
+    core.save_subtitles(&id).map_err(err)
+}
+
+#[tauri::command]
+pub async fn save_spoken_clip(
+    core: State<'_, Core>,
+    id: String,
+    start: f64,
+    end: f64,
+) -> CmdResult<PathBuf> {
+    core.save_spoken_clip(&id, start, end).await.map_err(err)
+}
+
+/// The path of a searchable file, which the window's player may read from now on. Only files
+/// of that list are ever opened up to a page.
+#[tauri::command]
+pub async fn spoken_media(app: AppHandle, core: State<'_, Core>, id: String) -> CmdResult<PathBuf> {
+    let path = core.searchable_path(&id).map_err(err)?;
+    app.asset_protocol_scope().allow_file(&path).map_err(err)?;
+    Ok(path)
+}
+
+// ----- from your phone ------------------------------------------------------------------------
+
+#[tauri::command]
+pub async fn phone(core: State<'_, Core>) -> CmdResult<prism_core::phone::PhoneState> {
+    Ok(core.phone())
+}
+
+#[tauri::command]
+pub async fn set_phone(
+    core: State<'_, Core>,
+    setup: prism_core::phone::PhoneSetup,
+) -> CmdResult<prism_core::phone::PhoneState> {
+    core.set_phone(setup).map_err(|e| format!("{e:#}"))
+}
+
+#[tauri::command]
+pub async fn clear_phone_links(core: State<'_, Core>) -> CmdResult<()> {
+    core.clear_phone_links();
+    Ok(())
+}
+
+// ----- Discover -------------------------------------------------------------------------------
+
+#[tauri::command]
+pub async fn hub_sources(core: State<'_, Core>) -> CmdResult<Vec<prism_core::hub::SourceInfo>> {
+    Ok(core.hub_sources())
+}
+
+/// One page of what one source has; the window asks every source on its own, so a slow one
+/// holds nobody up.
+#[tauri::command]
+pub async fn hub_search(
+    core: State<'_, Core>,
+    source: String,
+    kind: String,
+    query: String,
+    page: usize,
+    system: Option<String>,
+) -> CmdResult<Vec<prism_core::hub::Found>> {
+    core.hub_search(
+        &source,
+        &kind,
+        &query,
+        page,
+        system.as_deref().unwrap_or_default(),
+    )
+    .await
+    .map_err(|e| format!("{e:#}"))
+}
+
+#[tauri::command]
+pub async fn hub_files(
+    core: State<'_, Core>,
+    found: prism_core::hub::Found,
+) -> CmdResult<prism_core::hub::Opened> {
+    core.hub_files(&found).await.map_err(|e| format!("{e:#}"))
+}
+
+#[tauri::command]
+pub async fn hub_download(
+    core: State<'_, Core>,
+    found: prism_core::hub::Found,
+    files: Vec<prism_core::hub::FoundFile>,
+    mode: Option<StartMode>,
+) -> CmdResult<usize> {
+    core.hub_download(&found, &files, mode.unwrap_or(StartMode::Now))
+        .map(|l| l.len())
+        .map_err(|e| format!("{e:#}"))
+}
+
+#[tauri::command]
+pub async fn hub_check_source(
+    core: State<'_, Core>,
+    input: String,
+) -> CmdResult<prism_core::hub::Checked> {
+    core.hub_check_source(&input)
+        .await
+        .map_err(|e| format!("{e:#}"))
+}
+
+/// Searches with a source that isn't added yet.
+#[tauri::command]
+pub async fn hub_try_source(
+    core: State<'_, Core>,
+    recipe: String,
+    words: String,
+) -> CmdResult<prism_core::hub::Tried> {
+    core.hub_try_source(&recipe, &words)
+        .await
+        .map_err(|e| format!("{e:#}"))
+}
+
+#[tauri::command]
+pub async fn hub_recipe(core: State<'_, Core>, id: String) -> CmdResult<String> {
+    core.hub_recipe(&id).map_err(|e| format!("{e:#}"))
+}
+
+#[tauri::command]
+pub async fn hub_export_sources(core: State<'_, Core>, path: PathBuf) -> CmdResult<()> {
+    std::fs::write(path, core.hub_export_sources().map_err(err)?).map_err(err)
+}
+
+#[tauri::command]
+pub async fn hub_read_sources(
+    core: State<'_, Core>,
+    path: PathBuf,
+) -> CmdResult<Vec<prism_core::hub::Offered>> {
+    let text = std::fs::read_to_string(path).map_err(err)?;
+    core.hub_read_sources(&text).map_err(|e| format!("{e:#}"))
+}
+
+#[tauri::command]
+pub async fn hub_add_source(core: State<'_, Core>, recipe: String) -> CmdResult<()> {
+    core.hub_add_source(&recipe).map_err(|e| format!("{e:#}"))
+}
+
+#[tauri::command]
+pub async fn hub_remove_source(core: State<'_, Core>, id: String) -> CmdResult<()> {
+    core.hub_remove_source(&id).map_err(|e| format!("{e:#}"))
+}
+
+#[tauri::command]
+pub async fn hub_set_source(core: State<'_, Core>, id: String, on: bool) -> CmdResult<()> {
+    core.hub_set_source(&id, on).map_err(|e| format!("{e:#}"))
+}
+
+// ----- followed topics ------------------------------------------------------------------------
+
+#[tauri::command]
+pub async fn hub_topics(core: State<'_, Core>) -> CmdResult<Vec<topics::TopicInfo>> {
+    Ok(core.topics())
+}
+
+#[tauri::command]
+pub async fn hub_follow_topic(
+    core: State<'_, Core>,
+    request: topics::TopicRequest,
+) -> CmdResult<topics::TopicInfo> {
+    core.follow_topic(request).map_err(|e| format!("{e:#}"))
+}
+
+#[tauri::command]
+pub async fn hub_change_topic(
+    core: State<'_, Core>,
+    id: String,
+    change: topics::TopicChange,
+) -> CmdResult<()> {
+    core.change_topic(&id, change);
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn hub_unfollow_topic(core: State<'_, Core>, id: String) -> CmdResult<()> {
+    core.unfollow_topic(&id).map_err(err)
+}
+
+/// Looks at a topic now; returns how many works came, and how many wait.
+#[tauri::command]
+pub async fn hub_check_topic(core: State<'_, Core>, id: String) -> CmdResult<topics::Came> {
+    core.check_topic(&id).await.map_err(|e| format!("{e:#}"))
+}
+
+#[tauri::command]
+pub async fn hub_take_waiting(core: State<'_, Core>, id: String, key: String) -> CmdResult<()> {
+    let done = core.take_waiting(&id, &key).await;
+    done.map_err(|e| format!("{e:#}"))
+}
+
+#[tauri::command]
+pub async fn hub_drop_waiting(core: State<'_, Core>, id: String, key: String) -> CmdResult<()> {
+    core.drop_waiting(&id, &key);
+    Ok(())
+}
+
+// ----- followed channels ----------------------------------------------------------------------
+
+#[tauri::command]
+pub async fn follows(core: State<'_, Core>) -> CmdResult<Vec<prism_core::follow::Follow>> {
+    Ok(core.follows())
+}
+
+#[tauri::command]
+pub async fn follow(
+    core: State<'_, Core>,
+    request: prism_core::follow::FollowRequest,
+) -> CmdResult<prism_core::follow::Follow> {
+    core.follow(request).await.map_err(|e| format!("{e:#}"))
+}
+
+#[tauri::command]
+pub async fn unfollow(core: State<'_, Core>, id: String) -> CmdResult<()> {
+    core.unfollow(&id).map_err(err)
+}
+
+#[tauri::command]
+pub async fn pause_follow(core: State<'_, Core>, id: String, paused: bool) -> CmdResult<()> {
+    core.pause_follow(&id, paused);
+    Ok(())
+}
+
+/// Looks at a channel now; returns how many videos were new.
+#[tauri::command]
+pub async fn check_follow(core: State<'_, Core>, id: String) -> CmdResult<usize> {
+    core.check_follow(&id).await.map_err(|e| format!("{e:#}"))
 }
 
 /// Finished downloads whose file is gone from its folder (#225).
@@ -617,7 +925,12 @@ pub async fn extract_item(
 
 #[tauri::command]
 pub async fn reveal_item(core: State<'_, Core>, app: AppHandle, id: String) -> CmdResult<()> {
-    let item = core.item(&id).ok_or("unknown item")?;
+    reveal(&core, &app, &id)
+}
+
+/// Show a download's file in its folder (or the folder, if the file is gone).
+pub fn reveal(core: &Core, app: &AppHandle, id: &str) -> CmdResult<()> {
+    let item = core.item(id).ok_or("unknown item")?;
     let path = item.path();
     if path.exists() {
         app.opener().reveal_item_in_dir(&path).map_err(err)
@@ -643,7 +956,7 @@ pub async fn start_file_drag(
     if !path.exists() {
         return Err("file not found".into());
     }
-    start_native_drag(window, core.inner().clone(), vec![(id, path)]).await
+    start_native_drag(window, core.inner().clone(), vec![(id, path)], false).await
 }
 
 /// Drags finished downloads out of the main list (#245): the files of `ids` that are finished and
@@ -664,7 +977,7 @@ pub async fn start_files_drag(
     if files.is_empty() {
         return Err("file not found".into());
     }
-    start_native_drag(window, core.inner().clone(), files).await
+    start_native_drag(window, core.inner().clone(), files, false).await
 }
 
 /// Ends when the drag has started (macOS) or the file was dropped (Windows), with the reason
@@ -678,6 +991,7 @@ async fn start_native_drag(
     window: tauri::WebviewWindow,
     core: Core,
     files: Vec<(String, PathBuf)>,
+    copy_only: bool,
 ) -> CmdResult<()> {
     const DRAG_ICON: &[u8] = include_bytes!("../icons/64x64.png");
     let target = window.clone();
@@ -691,11 +1005,16 @@ async fn start_native_drag(
                 crate::dragged::follow(app.clone(), core.clone(), dragged.clone());
             }
         };
-        (drag::DragMode::CopyOrMove, on_drop)
+        let mode = if copy_only {
+            drag::DragMode::Copy
+        } else {
+            drag::DragMode::CopyOrMove
+        };
+        (mode, on_drop)
     };
     #[cfg(not(windows))]
     let (mode, on_drop) = {
-        let _ = (core, files);
+        let _ = (core, files, copy_only);
         (
             drag::DragMode::Copy,
             |_result: drag::DragResult, _cursor: drag::CursorPosition| {},
@@ -762,6 +1081,7 @@ async fn start_native_drag(
     _window: tauri::WebviewWindow,
     _core: Core,
     _files: Vec<(String, PathBuf)>,
+    _copy_only: bool,
 ) -> CmdResult<()> {
     Err("dragging files out is not supported on this platform yet".into())
 }
@@ -1016,6 +1336,33 @@ pub async fn open_browser(browser: String) -> CmdResult<()> {
     crate::integration::open_browser(&browser)
 }
 
+/// Opens the browser's extensions page; `false` when only the browser itself could be opened.
+#[tauri::command]
+pub async fn open_extensions_page(browser: String) -> CmdResult<bool> {
+    crate::integration::open_extensions_page(&browser)
+}
+
+/// Drags the unpacked extension onto the browser's extensions page, which installs it there.
+/// Always a copy: the browser keeps loading it from ADM's folder. Like [`start_file_drag`],
+/// called from the webview's `dragstart`.
+#[tauri::command]
+pub async fn start_extension_drag(
+    app: AppHandle,
+    core: State<'_, Core>,
+    window: tauri::WebviewWindow,
+) -> CmdResult<()> {
+    let folder = crate::integration::extension_folder(&app, false)
+        .filter(|f| f.exists())
+        .ok_or("the extension's folder is missing")?;
+    start_native_drag(
+        window,
+        core.inner().clone(),
+        vec![(String::new(), folder)],
+        true,
+    )
+    .await
+}
+
 /// Opens Prism's Chrome Web Store page in `browser`, or in the default browser when that one
 /// can't be started.
 /// Linux: plays a sound through the system's player (Settings › Sounds' preview); elsewhere the
@@ -1072,9 +1419,9 @@ pub async fn open_extension_store(app: AppHandle, browser: String) -> CmdResult<
     if crate::integration::open_extension_store(&browser).is_ok() {
         return Ok(());
     }
-    app.opener()
-        .open_url(crate::integration::store_url(&browser), None::<&str>)
-        .map_err(err)
+    let url =
+        crate::integration::store_url(&browser).ok_or("ADM isn't in this browser's store yet")?;
+    app.opener().open_url(url, None::<&str>).map_err(err)
 }
 
 // ----- shell / windows ---------------------------------------------------------------------
@@ -1098,14 +1445,31 @@ pub async fn dispose_window(window: tauri::WebviewWindow) -> CmdResult<()> {
     Ok(())
 }
 
+/// The wheel, around the window that asks (the drop zone).
 #[tauri::command]
-pub async fn toggle_mini(app: AppHandle) -> CmdResult<bool> {
-    windows::toggle_mini(&app).map_err(err)
+pub async fn open_wheel(window: tauri::WebviewWindow) -> CmdResult<()> {
+    let at = window
+        .outer_position()
+        .and_then(|p| {
+            let s = window.outer_size()?;
+            Ok(tauri::PhysicalPosition::new(
+                p.x as f64 + s.width as f64 / 2.0,
+                p.y as f64 + s.height as f64 / 2.0,
+            ))
+        })
+        .ok();
+    crate::wheel::open(window.app_handle(), at).map_err(err)
 }
 
 #[tauri::command]
-pub async fn toggle_dropzone(app: AppHandle) -> CmdResult<bool> {
-    windows::toggle_dropzone(&app).map_err(err)
+pub async fn hide_wheel(app: AppHandle) -> CmdResult<()> {
+    crate::wheel::hide(&app);
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn toggle_mini(app: AppHandle) -> CmdResult<bool> {
+    windows::toggle_mini(&app).map_err(err)
 }
 
 #[tauri::command]
@@ -1135,7 +1499,12 @@ pub fn app_run_id() -> u64 {
 
 /// The language the UI shows (already resolved from the setting), for the tray and notifications.
 #[tauri::command]
-pub async fn set_ui_language(app: AppHandle, language: String) -> CmdResult<()> {
+pub async fn set_ui_language(
+    app: AppHandle,
+    core: State<'_, Core>,
+    language: String,
+) -> CmdResult<()> {
+    core.addon_language(&language);
     if crate::i18n::set_language(&language) {
         crate::tray::relabel(&app);
     }

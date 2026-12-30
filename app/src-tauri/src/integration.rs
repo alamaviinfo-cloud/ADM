@@ -8,9 +8,9 @@ use tauri::{AppHandle, Manager};
 pub fn bundled_host_path() -> PathBuf {
     let exe = std::env::current_exe().unwrap_or_default();
     let name = if cfg!(windows) {
-        "prism-native-host.exe"
+        "adm-native-host.exe"
     } else {
-        "prism-native-host"
+        "adm-native-host"
     };
     exe.parent()
         .map(|d| d.join(name))
@@ -28,7 +28,7 @@ pub fn host_path() -> PathBuf {
     let bundled = bundled_host_path();
     if let Some(appimage) = std::env::var_os("APPIMAGE") {
         let data = prism_core::paths::data_dir();
-        let stable = data.join("bin").join("prism-native-host");
+        let stable = data.join("bin").join("adm-native-host");
         let copy = || -> std::io::Result<()> {
             std::fs::create_dir_all(data.join("bin"))?;
             let needs_copy = std::fs::metadata(&stable).map(|m| m.len()).ok()
@@ -134,7 +134,7 @@ fn file_dialog_path(path: PathBuf) -> PathBuf {
 }
 
 /// Where the browser loads the extension from when not straight from the app's resources:
-/// * macOS: a folder inside Prism.app can't be picked comfortably in the browser's file dialog;
+/// * macOS: a folder inside ADM.app can't be picked comfortably in the browser's file dialog;
 /// * AppImage: the resources sit under the AppImage's mount point (`/tmp/.mount_XXXXXX`), which
 ///   changes on every run, so the browser would lose the extension once Prism restarts.
 ///
@@ -166,16 +166,26 @@ pub fn open_browser(browser: &str) -> Result<(), String> {
     launch(browser, None).map_err(|e| format!("Could not start the browser: {e}"))
 }
 
-/// Prism's extension in the Chrome Web Store (Chrome, Edge, Brave, Opera, Vivaldi, Chromium).
-pub const EXTENSION_STORE_URL: &str = "https://chromewebstore.google.com/detail/prism-download-manager/mmcdeiglkbfbicdjboocmhehodogilfl";
+/// Opens the browser's extensions page. Returns whether the page itself was opened: on macOS
+/// Chromium browsers take the address from another app; elsewhere they refuse it (see
+/// `open_browser`), so only the browser is started and the user pastes the address.
+pub fn open_extensions_page(browser: &str) -> Result<bool, String> {
+    let direct = cfg!(target_os = "macos") && !matches!(browser, "firefox" | "zen" | "waterfox");
+    launch(browser, direct.then_some("chrome://extensions"))
+        .map_err(|e| format!("Could not start the browser: {e}"))?;
+    Ok(direct)
+}
 
-/// Prism's add-on in Firefox Add-ons (Firefox, Zen, Waterfox).
-pub const FIREFOX_ADDON_URL: &str =
-    "https://addons.mozilla.org/firefox/addon/prism-download-manager/";
+/// ADM's page in the Chrome Web Store (Chrome, Edge, Brave, Opera, Vivaldi, Chromium), once it has
+/// one. Until then the extension is added by hand (`brand.ts` in the window says the same).
+pub const EXTENSION_STORE_URL: Option<&str> = None;
 
-/// Where `browser` gets Prism's extension: Firefox Add-ons for Firefox, Zen and Waterfox, else the Chrome
-/// Web Store.
-pub fn store_url(browser: &str) -> &'static str {
+/// ADM's page in Firefox Add-ons (Firefox, Zen, Waterfox), once it has one.
+pub const FIREFOX_ADDON_URL: Option<&str> = None;
+
+/// Where `browser` gets ADM's extension: Firefox Add-ons for Firefox, Zen and Waterfox, else the
+/// Chrome Web Store.
+pub fn store_url(browser: &str) -> Option<&'static str> {
     if matches!(browser, "firefox" | "zen" | "waterfox") {
         FIREFOX_ADDON_URL
     } else {
@@ -185,8 +195,8 @@ pub fn store_url(browser: &str) -> &'static str {
 
 /// Opens the extension's store page in `browser`.
 pub fn open_extension_store(browser: &str) -> Result<(), String> {
-    launch(browser, Some(store_url(browser)))
-        .map_err(|e| format!("Could not start the browser: {e}"))
+    let url = store_url(browser).ok_or("ADM isn't in this browser's store yet")?;
+    launch(browser, Some(url)).map_err(|e| format!("Could not start the browser: {e}"))
 }
 
 #[cfg(windows)]

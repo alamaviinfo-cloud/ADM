@@ -8,6 +8,9 @@
 //! The stream is written directly, the way Firefox does, instead of through
 //! `IAttachmentExecute::Save`, which can block for a long time while it runs the antivirus scan.
 //! See <https://firefox-source-docs.mozilla.org/toolkit/components/downloads/index.html>.
+//!
+//! macOS has the same thing as the extended attribute `com.apple.quarantine`: Gatekeeper checks a
+//! program that has it before its first start, and leaves one without it alone.
 
 use std::path::Path;
 
@@ -48,7 +51,17 @@ fn shareable(url: &Url) -> Option<String> {
     Some(url.to_string())
 }
 
-/// Writes the `Zone.Identifier` stream of `path`. Does nothing outside Windows.
+/// The value browsers write: "from the internet, not looked at yet", when, and by whom.
+#[cfg(target_os = "macos")]
+fn quarantine() -> String {
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs());
+    format!("0081;{now:08x};ADM;")
+}
+
+/// Writes the `Zone.Identifier` stream of `path`, or its quarantine on a Mac. Does nothing on
+/// other systems.
 ///
 /// A file on a drive without alternate data streams (FAT32, exFAT, many network shares) can't
 /// carry the mark; that is logged and the download still counts as complete.
@@ -61,6 +74,10 @@ pub(crate) fn mark(path: &Path, host: &Url, referrer: Option<&str>) {
             tracing::debug!("could not mark {} as downloaded: {e}", path.display());
         }
     }
+    #[cfg(target_os = "macos")]
+    if let Err(e) = xattr::set(path, "com.apple.quarantine", quarantine().as_bytes()) {
+        tracing::debug!("could not mark {} as downloaded: {e}", path.display());
+    }
     #[cfg(not(windows))]
     let _ = (path, host, referrer);
 }
@@ -69,7 +86,7 @@ pub(crate) fn mark(path: &Path, host: &Url, referrer: Option<&str>) {
 /// file under `path`, which can be a torrent's folder. `source` is its address; one that isn't
 /// http(s) or ftp(s), such as a magnet, leaves only the zone.
 pub fn mark_all(path: &Path, source: &str, referrer: Option<&str>) {
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "macos"))]
     {
         let Ok(host) = Url::parse(source) else {
             return;
@@ -78,6 +95,9 @@ pub fn mark_all(path: &Path, source: &str, referrer: Option<&str>) {
         while let Some(p) = todo.pop() {
             match std::fs::symlink_metadata(&p) {
                 Ok(m) if m.is_dir() => {
+                    // On a Mac a program is a folder, and the folder has the mark.
+                    #[cfg(target_os = "macos")]
+                    mark(&p, &host, referrer);
                     if let Ok(entries) = std::fs::read_dir(&p) {
                         todo.extend(entries.flatten().map(|e| e.path()));
                     }
@@ -87,7 +107,7 @@ pub fn mark_all(path: &Path, source: &str, referrer: Option<&str>) {
             }
         }
     }
-    #[cfg(not(windows))]
+    #[cfg(not(any(windows, target_os = "macos")))]
     let _ = (path, source, referrer);
 }
 
@@ -122,6 +142,23 @@ mod tests {
             contents(&host, Some("not a url")),
             "[ZoneTransfer]\r\nZoneId=3\r\n"
         );
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_mac_is_told_to_check_what_was_downloaded() {
+        let dir = tempfile::tempdir().unwrap();
+        let app = dir.path().join("Tool.app");
+        let tool = app.join("Contents/MacOS/tool");
+        std::fs::create_dir_all(tool.parent().unwrap()).unwrap();
+        std::fs::write(&tool, b"x").unwrap();
+        mark_all(&app, "https://example.com/tool.zip", None);
+        for p in [&app, &tool] {
+            let v = xattr::get(p, "com.apple.quarantine").unwrap().unwrap();
+            let v = String::from_utf8(v).unwrap();
+            assert!(v.starts_with("0081;") && v.ends_with(";ADM;"), "{v}");
+        }
+        assert_eq!(std::fs::read(&tool).unwrap(), b"x");
     }
 
     #[cfg(windows)]

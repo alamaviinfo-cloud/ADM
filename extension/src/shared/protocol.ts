@@ -10,7 +10,7 @@
  */
 
 export const PROTOCOL_VERSION = 1;
-export const NATIVE_HOST_NAME = 'dev.prism.host';
+export const NATIVE_HOST_NAME = 'org.adm.host';
 
 export type BrowserName = 'chrome' | 'edge' | 'brave' | 'opera' | 'vivaldi' | 'chromium' | 'firefox';
 export type BypassKey = 'alt' | 'shift' | 'ctrl' | 'meta' | 'none';
@@ -88,6 +88,8 @@ export interface HelloReply extends OkReply {
    * send none: the browser's language is used.
    */
   language?: string;
+  /** What this app answers beyond the first protocol: `downloads`, `picked`, `parts`, `freeze`, `sources`. Older apps send none. */
+  features?: string[];
 }
 
 // ---- download ------------------------------------------------------------
@@ -136,6 +138,8 @@ export interface DownloadReply extends OkReply {
   /** false → the app declined; the extension lets the browser download it. */
   accepted: boolean;
   downloadId?: string;
+  /** Why not: `browserOnly` = the site lets only a browser have the file. */
+  reason?: string;
 }
 
 // ---- batch ---------------------------------------------------------------
@@ -161,7 +165,16 @@ export interface BatchRequest {
   items: BatchItem[];
   userAgent: string;
   incognito: boolean;
+  /**
+   * Already picked on the page or in the popup (feature `picked`): start without the app's
+   * selection window, now or in the night queue.
+   */
+  start?: StartWhen;
+  /** Into a folder of their own, packed into one ZIP once all are there (feature `picked`). */
+  zip?: boolean;
 }
+
+export type StartWhen = 'now' | 'night';
 
 export interface BatchReply extends OkReply {
   accepted: boolean;
@@ -197,6 +210,18 @@ export interface VideoRequest {
   cookies?: string;
   userAgent: string;
   incognito: boolean;
+  /** See `BatchRequest.start` (feature `picked`). */
+  start?: StartWhen;
+  /** Only this part, in seconds (feature `parts`, with `formatId`). */
+  part?: VideoPart;
+  /** Subtitle files beside the video, in `lang` too (feature `parts`, with `formatId`). */
+  subtitles?: boolean;
+  lang?: string;
+}
+
+export interface VideoPart {
+  start: number;
+  end: number;
 }
 
 export interface VideoReply extends OkReply {
@@ -255,6 +280,87 @@ export interface ProbeStreamReply extends OkReply {
   variants: StreamVariant[];
 }
 
+// ---- freeze (feature `freeze`) ----------------------------------------------
+
+/** The page as one HTML file. */
+export interface FreezeRequest {
+  type: 'freeze';
+  pageUrl: string;
+  title: string;
+  /** The tab as MHTML, in base64 (Chromium). */
+  mhtml?: string;
+  /** The tab's HTML (Firefox, or a page too large). Neither: the app reads the address. */
+  html?: string;
+  cookies?: string;
+  userAgent: string;
+}
+
+// ---- sources of Discover (feature `sources`) --------------------------------
+
+export interface SourceBrief {
+  name: string;
+  /** Added by the user, not one ADM came with. */
+  added: boolean;
+  /** Its search opens in the browser. */
+  browser: boolean;
+}
+
+/** The source that searches this page's site, if there is one. The site isn't asked. */
+export interface SourceHasRequest {
+  type: 'sourceHas';
+  pageUrl: string;
+}
+
+export interface SourceHasReply extends OkReply {
+  source: SourceBrief | null;
+}
+
+/** The app looks at the site itself, in its own name; it adds nothing. */
+export interface SourceLookRequest {
+  type: 'sourceLook';
+  pageUrl: string;
+  /** The page's search forms, as addresses with `{query}`. */
+  searches?: string[];
+  /** The list on this page alone. */
+  pageOnly?: boolean;
+}
+
+/** The same, from the result that was clicked. */
+export interface SourceTeachRequest {
+  type: 'sourceTeach';
+  pageUrl: string;
+  link: string;
+  searches?: string[];
+  pageOnly?: boolean;
+}
+
+export interface SourceOffer {
+  /** What `sourceAdd` names; the source itself stays with the app. */
+  draft: string;
+  source: { name: string; hosts: string[] };
+  examples: string[];
+  /** The page the examples are on. */
+  at: string;
+  files: boolean;
+  local: boolean;
+  again: boolean;
+}
+
+export interface SourceLookReply extends OkReply {
+  step: 'found' | 'noSearch' | 'noList' | 'closed' | 'drawn';
+  offers?: SourceOffer[];
+  at?: string;
+}
+
+export interface SourceAddRequest {
+  type: 'sourceAdd';
+  draft: string;
+}
+
+export interface SourceAddReply extends OkReply {
+  source: SourceBrief;
+}
+
 // ---- status / open -------------------------------------------------------
 
 export interface StatusRequest {
@@ -271,6 +377,56 @@ export interface OpenRequest {
   page?: 'main' | 'browserIntegration' | 'settings';
 }
 
+// ---- the list (feature `downloads`) ----------------------------------------
+
+export type DownloadStatus = 'idle' | 'queued' | 'connecting' | 'downloading' | 'retrying' | 'paused' | 'processing' | 'completed' | 'failed';
+
+/** One download, by name and numbers only: the app sends no address and no folder. */
+export interface DownloadBrief {
+  id: string;
+  fileName: string;
+  status: DownloadStatus;
+  percent: number | null;
+  downloaded: number;
+  size: number | null;
+  speed: number | null;
+  etaSeconds: number | null;
+  /** Finished, and the file is still where it was saved. */
+  exists: boolean;
+  /** Only a part of its video. */
+  part?: boolean;
+  /** Epoch ms of the try the server refused (HTTP 403) before it sent anything. */
+  refusedAt?: number;
+}
+
+export interface DownloadsRequest {
+  type: 'downloads';
+}
+
+export interface DownloadsReply extends OkReply {
+  total: number;
+  speed: number;
+  downloads: DownloadBrief[];
+}
+
+/** The newest download of each address that is in the app's list. */
+export interface KnownRequest {
+  type: 'known';
+  urls: string[];
+}
+
+export interface KnownReply extends OkReply {
+  known: Record<string, DownloadBrief>;
+}
+
+export type DownloadAction = 'pause' | 'resume' | 'reveal';
+
+export interface DownloadActionRequest {
+  type: 'downloadAction';
+  downloadId: string;
+  action: DownloadAction;
+}
+
 export interface HostPingReply extends OkReply {
   host: { version: string; dataDir?: string };
 }
@@ -282,8 +438,16 @@ export type AppRequest =
   | VideoRequest
   | ProbeVideoRequest
   | ProbeStreamRequest
+  | FreezeRequest
+  | SourceHasRequest
+  | SourceLookRequest
+  | SourceTeachRequest
+  | SourceAddRequest
   | StatusRequest
   | OpenRequest
+  | DownloadsRequest
+  | KnownRequest
+  | DownloadActionRequest
   | { type: 'hostPing' };
 
 export interface ReplyMap {
@@ -293,7 +457,15 @@ export interface ReplyMap {
   video: VideoReply;
   probeVideo: ProbeVideoReply;
   probeStream: ProbeStreamReply;
+  freeze: OkReply;
+  sourceHas: SourceHasReply;
+  sourceLook: SourceLookReply;
+  sourceTeach: SourceLookReply;
+  sourceAdd: SourceAddReply;
   status: StatusReply;
   open: OkReply;
+  downloads: DownloadsReply;
+  known: KnownReply;
+  downloadAction: OkReply;
   hostPing: HostPingReply;
 }

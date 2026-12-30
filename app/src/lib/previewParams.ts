@@ -26,7 +26,7 @@ export function applyPreviewParams() {
   const filter = q.get("filter");
   if (filter === "active" || filter === "queued" || filter === "completed" || filter === "failed") ui.setFilter(filter);
   const view = q.get("view");
-  if (view === "trash") app.setView({ kind: "trash" });
+  if (view === "trash" || view === "hub" || view === "addons") app.setView({ kind: view });
   else if (view?.startsWith("queue:")) app.setView({ kind: "queue", id: view.slice(6) });
   if (sel) app.select(sel.split(","), sel.split(",")[0]);
 

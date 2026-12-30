@@ -8,7 +8,8 @@ import { Icon } from "../design/icons";
 import { api, onCoreEvent, type PlaylistEntry, type VideoChoice, type VideoProbe } from "../lib/api";
 import { formatBytes, formatClock, hostOf } from "../lib/format";
 import { autoSubtitleFor, noSubtitlesFor, subtitleFiles, splitLangs, trackLangs } from "../lib/subtitles";
-import { getLocale, t, tk } from "../lib/i18n";
+import { getLocale, t } from "../lib/i18n";
+import { PLAYLIST_CHOICES } from "../lib/playlistChoices";
 import { patchSettings } from "../lib/actions";
 import { opensByDefault } from "../lib/openTypes";
 import { useApp } from "../lib/store";
@@ -16,32 +17,9 @@ import type { SniffedStream, StartMode, VideoCapture, VideoSection } from "../li
 import { attempt, toast } from "../lib/ui";
 import { MIN_PART, defaultRange, formatRange, isWhole, ltr, partSize, timelineLength } from "../lib/videoPart";
 import { pickFolder, win } from "../lib/win";
+import { Pictures } from "./Pictures";
 
 type Sponsor = "off" | "mark" | "remove";
-
-/** Quality presets applied to every entry of a playlist (the core resolves them per video). */
-const preset = (id: string, kind: "video" | "audio", label: string, subLabel: string, extra: Partial<VideoChoice> = {}): VideoChoice => ({
-  id,
-  kind,
-  label,
-  subLabel,
-  hdr: false,
-  container: "mp4",
-  accelerable: false,
-  ...extra,
-});
-
-export const PLAYLIST_CHOICES: VideoChoice[] = [
-  preset("best", "video", tk("Best available"), tk("Highest resolution per video")),
-  preset("v1080", "video", "1080p", tk("or the closest below"), { height: 1080 }),
-  preset("v720", "video", "720p", tk("smaller files"), { height: 720 }),
-  preset("v480", "video", "480p", tk("smaller files"), { height: 480 }),
-  preset("v360", "video", "360p", tk("smaller files"), { height: 360 }),
-  preset("a-mp3", "audio", "MP3", "320 kbps", { audioFormat: "mp3", audioBitrateKbps: 320 }),
-  preset("a-m4a", "audio", "M4A", "", { audioFormat: "m4a" }),
-  preset("a-opus", "audio", "Opus", "", { audioFormat: "opus" }),
-  preset("a-flac", "audio", "FLAC", "", { audioFormat: "flac" }),
-];
 
 type Format = "mp4" | "audio";
 
@@ -132,7 +110,7 @@ function languageName(code: string): string {
 }
 
 /** The tools' names as `toolsProgress` gives them. */
-const TOOL_NAMES: Record<string, string> = { ytdlp: "yt-dlp", deno: "Deno", ffmpeg: "ffmpeg", ffprobe: "ffprobe" };
+const TOOL_NAMES: Record<string, string> = { ytdlp: "yt-dlp", deno: "Deno", ffmpeg: "ffmpeg", ffprobe: "ffprobe", uv: "uv", gallerydl: "gallery-dl" };
 
 export default function VideoWindow({ id }: { id: string }) {
   const settings = useApp((s) => s.settings);
@@ -203,7 +181,7 @@ export default function VideoWindow({ id }: { id: string }) {
             setAudioId(pre.id);
           }
           setChoice((pre && pre.kind !== "audio" ? pre.id : pick?.id) ?? "");
-        } else {
+        } else if (p.kind === "playlist") {
           // The preferred quality from Settings, or the closest preset below it (#99).
           const pref = settings?.video.preferredHeight ?? 1080;
           const pick = PLAYLIST_CHOICES.find((x) => x.kind === "video" && (x.height ?? 0) > 0 && (x.height ?? 0) <= pref);
@@ -342,6 +320,17 @@ export default function VideoWindow({ id }: { id: string }) {
     if (cap) void api.cancelVideo(cap.id);
     void win.close();
   };
+  // A channel or playlist: its new videos by themselves, in the quality picked here.
+  const [follows, setFollows] = useState<"no" | "busy" | "yes">("no");
+  const follow = async () => {
+    if (probe?.kind !== "playlist" || !cap) return;
+    setFollows("busy");
+    const f = await attempt(api.follow({ url: probe.webpageUrl || cap.pageUrl, choice: picked, saveDir: dir.trim() || undefined, latest: 0 }), t("Could not follow this link"));
+    setFollows(f ? "yes" : "no");
+    if (f) toast(t("Following {name}", { name: f.title }), { kind: "success" });
+  };
+
+  if (cap && probe?.kind === "gallery") return <Pictures cap={cap} info={probe} onCancel={cancel} />;
 
   return (
     <WindowFrame kind="video" title={t("Download video")} icon={<Icon name="video" size={17} className="text-accent" />} onClose={cancel} className="video">
@@ -397,6 +386,16 @@ export default function VideoWindow({ id }: { id: string }) {
             <Checkbox checked={plistFolder} onChange={choosePlistFolder}>
               {t("Put playlists in their own folder")}
             </Checkbox>
+          </div>
+        )}
+        {probe?.kind === "playlist" && (
+          <div className="vopt vopt--plist">
+            <span>
+              <Icon name="bell" size={15} /> {t("New videos come by themselves")}
+            </span>
+            <button type="button" className="btn btn--sm" disabled={follows !== "no" || !picked} onClick={() => void follow()}>
+              <Icon name={follows === "yes" ? "check" : follows === "busy" ? "retry" : "plus"} size={14} className={follows === "busy" ? "anim-spin" : undefined} /> {t("Follow")}
+            </button>
           </div>
         )}
 

@@ -1,14 +1,17 @@
-# Contributing to Prism
+# Contributing to ADM
 
-Thanks for helping make Prism better! Bug reports, ideas, translations, docs and code are all
+Thanks for helping make ADM better! Bug reports, ideas, translations, docs and code are all
 welcome.
 
 ## Ways to help
 
 * ⭐ Star the repo and tell people about it — it genuinely helps.
-* 🐞 [Report bugs](https://github.com/FortoGraphy/prism-download-manager/issues/new/choose) —
+* 🐞 [Report bugs](https://github.com/alamaviinfo-cloud/ADM/issues/new/choose) —
   Settings → Advanced → **Export diagnostics** gives us logs without anything private.
-* 💡 Suggest features in [Discussions](https://github.com/FortoGraphy/prism-download-manager/discussions).
+* 💡 Suggest features in [an issue](https://github.com/alamaviinfo-cloud/ADM/issues/new/choose).
+* 🧩 Write an add-on: [the guide](docs/guide/addons.md) takes five minutes.
+* 🔀 Something that is in Prism too, such as the engine? A fix sent to
+  [Prism](https://github.com/FortoGraphy/prism-download-manager) reaches both projects.
 * 🧑‍💻 Send a pull request (see below).
 
 ## Development setup

@@ -1,23 +1,33 @@
-import { getLanguage, isRtl, t } from '../shared/i18n';
+import { getLanguage, isRtl, percent, t } from '../shared/i18n';
 /**
- * Floating "Download" pill shown over videos on hover (Shadow DOM isolated).
- * Clicking it lists qualities: app-resolved formats (probeVideo) on known
- * video sites, sniffed streams elsewhere.
+ * The drop shown over videos on hover (Shadow DOM isolated). Pointing at it fans out what it can
+ * do at once: best quality, sound only, with subtitles, a part of it. Clicking it lists every
+ * quality: app-resolved formats (probeVideo) on known video sites, sniffed streams elsewhere.
+ * It fills while its video downloads, and knows one that is on the disk already.
  */
 import { sendInternal } from '../shared/api';
 import { type ButtonSpot, areaOn, clampToViewport, placeAt, sameSpot, spotAt } from '../shared/button-position';
-import { icons, prismMark } from '../shared/icons';
+import { badge, dropSvg, num, setLevel } from '../shared/drop';
+import { admMark, icons } from '../shared/icons';
+import { clock } from '../shared/time';
+import { type DropState, dropStateOf } from './drop-state';
 import { type ElementSource, elementSources, linkedinCommentaryPath, linkedinPostPath, postUrl } from '../shared/media';
 import { isVideoSite } from '../shared/rules';
 import { bestTitle } from '../shared/titles';
-import type { ActionResult, VideoOption, VideoOptionsResult } from '../shared/messages';
-import type { VideoButtonStyle } from '../shared/protocol';
+import type { ActionResult, Glance, VideoOption, VideoOptionsResult } from '../shared/messages';
+import type { DownloadBrief, VideoButtonStyle, VideoPart } from '../shared/protocol';
 import { FullscreenState } from './fullscreen';
 import { VIDEO_BUTTON_CSS } from './styles';
 
 const MIN_W = 200;
 const MIN_H = 120;
 const HIDE_DELAY = 900;
+/** The petals stay this long after the pointer left them: the way between two goes over the video. */
+const PETALS_LINGER = 380;
+const PETALS_WIDTH = 330;
+const PETALS_HEIGHT = 260;
+/** How often a running download's progress is asked for, while the drop shows. */
+const POLL_MS = 1000;
 /** Pointer travel in px before a press on the button becomes a move instead of a click. */
 const DRAG_SLOP = 4;
 const IS_YOUTUBE = /(^|\.)youtube(-nocookie)?\.com$/.test(location.hostname);
@@ -208,6 +218,15 @@ export class VideoButton {
   /** Where `position()` last put the button (viewport px): where a move starts. */
   private placed = { x: 0, y: 0 };
   private moved: ((spot: ButtonSpot) => void) | null = null;
+  private petals!: HTMLDivElement;
+  private petalsTimer: ReturnType<typeof setTimeout> | undefined;
+  /** What the hovered video offers without reading anything (`glance`). */
+  private seen: Glance | undefined;
+  private drop: DropState = { kind: 'ready', level: 0 };
+  /** Addresses sent to the app from this page, by the video they belong to: their progress shows. */
+  private readonly sent = new Map<string, string[]>();
+  private pollTimer: ReturnType<typeof setInterval> | undefined;
+  private wordTimer: ReturnType<typeof setTimeout> | undefined;
 
   setVideoSites(sites: string[]): void {
     this.videoSites = sites;
@@ -247,8 +266,7 @@ export class VideoButton {
     const dl = t('downloadThisVideo');
     this.pill.setAttribute('aria-label', dl);
     this.pill.title = dl;
-    const label = this.pill.querySelector('.label');
-    if (label) label.textContent = t('download');
+    if (this.current) this.draw();
     const dismiss = this.wrap.querySelector<HTMLButtonElement>('.dismiss');
     if (dismiss) {
       dismiss.setAttribute('aria-label', t('hidePrismForVideo'));
@@ -353,7 +371,7 @@ export class VideoButton {
   private ensureHost(): void {
     if (this.host) return;
     const host = document.createElement('div');
-    host.setAttribute('data-prism-video-button', '');
+    host.setAttribute('data-adm-video-button', '');
     const st = host.style;
     st.setProperty('all', 'initial', 'important');
     st.setProperty('position', 'fixed', 'important');
@@ -379,21 +397,38 @@ export class VideoButton {
     this.wrap.lang = getLanguage();
     this.wrap.dir = isRtl() ? 'rtl' : 'ltr';
     this.wrap.inert = true;
+    // Arrows on "Take a part"'s sliders aren't the player's seeking.
+    this.wrap.addEventListener('keydown', (e) => {
+      if (e.target instanceof HTMLInputElement && e.key !== 'Escape') e.stopPropagation();
+    });
     this.wrap.innerHTML = `
       <div class="controls">
         <span class="grip glass" aria-hidden="true" title="${t('dragToMove')}"></span>
-        <button class="pill glass" type="button" aria-haspopup="menu" aria-expanded="false" aria-label="${t('downloadThisVideo')}" title="${t('downloadThisVideo')}">
-          ${prismMark(18)}<span class="label">${t('download')}</span><span class="chev">${icons.chevronDown(14)}</span>
+        <button class="pill" type="button" aria-haspopup="menu" aria-expanded="false" aria-label="${t('downloadThisVideo')}" title="${t('downloadThisVideo')}">
+          <span class="face">${dropSvg(0)}</span>
         </button>
+        <span class="label" role="status"></span>
         <button class="dismiss glass" type="button" aria-label="${t('hidePrismForVideo')}" title="${t('hidePrismUntilReload')}">
           ${icons.close(16)}
         </button>
       </div>
+      <div class="petals" role="menu"></div>
       <div class="menu glass" role="menu"></div>`;
     root.append(this.wrap);
     this.controls = this.wrap.querySelector('.controls')!;
     this.pill = this.wrap.querySelector('.pill')!;
     this.menu = this.wrap.querySelector('.menu')!;
+    this.petals = this.wrap.querySelector('.petals')!;
+    this.pill.addEventListener('pointerenter', (e) => {
+      if (e.isTrusted && !this.dragging && !this.drag) this.openPetals();
+    });
+    this.petals.addEventListener('click', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      const id = (e.target as Element).closest<HTMLElement>('.petal')?.dataset.id;
+      // The user's own clicks only, as for the drop itself.
+      if (e.isTrusted && id) this.petal(id);
+    });
     // Only the user's own clicks (isTrusted): the shadow root is open, and a page script must not
     // open the menu or start a download with the page's cookies through synthetic events.
     this.pill.addEventListener('click', (e) => {
@@ -423,14 +458,16 @@ export class VideoButton {
     );
     this.controls.addEventListener('pointerdown', this.onDragStart);
     this.controls.addEventListener('lostpointercapture', this.onDragEnd);
-    for (const el of [this.controls, this.menu]) {
+    for (const el of [this.controls, this.menu, this.petals]) {
       el.addEventListener('pointerenter', () => {
         this.overUi = true;
+        clearTimeout(this.petalsTimer);
         clearTimeout(this.hideTimer);
         this.hideTimer = undefined;
       });
       el.addEventListener('pointerleave', () => {
         this.overUi = false;
+        this.petalsTimer = setTimeout(() => this.closePetals(), PETALS_LINGER);
         this.scheduleHide();
       });
     }
@@ -483,6 +520,7 @@ export class VideoButton {
       this.wrap.classList.add('dragging');
       // Captured only once it is a move: capturing on the press would take a plain click's target.
       try {
+        this.closePetals();
         this.controls.setPointerCapture(d.id);
       } catch {
         /* the pointer is gone already */
@@ -594,10 +632,15 @@ export class VideoButton {
     this.current = v;
     this.currentIdentity = identity;
     this.follow(v);
+    this.seen = undefined;
+    this.drop = { kind: 'ready', level: 0 };
+    void this.look();
     // No reading of qualities until the menu is opened: a probe carries the user's cookies to
     // yt-dlp, and a session used outside the browser while merely hovering got accounts locked.
     this.resetPill();
     this.position();
+    // Prism's button may come a moment after this one (see `besidePrism`).
+    setTimeout(() => this.current === v && this.position(), 250);
   }
 
   private scheduleHide(): void {
@@ -615,6 +658,9 @@ export class VideoButton {
     this.hideTimer = undefined;
     this.cancelDrag();
     this.resetMenu();
+    this.closePetals();
+    clearInterval(this.pollTimer);
+    this.pollTimer = undefined;
     this.wrap.classList.remove('show');
     this.wrap.inert = true;
     this.current = null;
@@ -633,6 +679,14 @@ export class VideoButton {
     if (target) this.resize.observe(target);
   }
 
+  /** Prism's own extension puts its button in the same corner: next to it, not on top of it. */
+  private besidePrism(x: number, y: number, w: number, h: number): number {
+    const root = document.querySelector('[data-prism-video-button]')?.shadowRoot;
+    const o = root?.querySelector('.pill')?.getBoundingClientRect();
+    if (!o?.width || o.left >= x + w || o.right <= x || o.top >= y + h || o.bottom <= y) return x;
+    return Math.max(8, o.left - w - 8);
+  }
+
   private position(): void {
     const v = this.current;
     if (!v || !this.host) return;
@@ -647,24 +701,32 @@ export class VideoButton {
     const pw = this.controls.offsetWidth;
     const ph = this.controls.offsetHeight;
     let x = Math.max(8, Math.min(r.right, vw) - pw - 10);
-    // Above the player's top-right edge when there is room, else just inside it.
-    let y = r.top >= ph + 14 ? r.top - ph - 6 : Math.max(r.top, 0) + 10;
+    // Above the player's top-right edge when there is room, else just inside it. Right under the
+    // page's top edge is a site's own bar (YouTube's search), which isn't room.
+    let y = r.top >= Math.max(ph + 14, 84) ? r.top - ph - 6 : Math.max(r.top, 0) + 10;
     if (this.movable && this.spot) {
       const p = placeAt(this.spot, areaOn(r, pw, ph));
       ({ x, y } = clampToViewport(p.x, p.y, pw, ph, vw, vh));
     }
+    x = this.besidePrism(x, y, pw, ph);
     this.placed = { x, y };
     this.wrap.style.setProperty('--x', `${x}px`);
     this.wrap.style.setProperty('--y', `${y}px`);
     const width = Math.max(0, Math.min(300, vw - 16));
     const left = Math.max(8, Math.min(x + pw - width, vw - width - 8));
-    const above = y - 14;
-    const below = vh - y - ph - 14;
+    const above = y - 16;
+    const below = vh - y - ph - 16;
     const openUp = below < 340 && above > below;
     this.menu.style.setProperty('--menu-x', `${left - x}px`);
     this.menu.style.setProperty('--menu-width', `${width}px`);
     this.menu.style.setProperty('--menu-height', `${Math.max(0, Math.min(340, openUp ? above : below))}px`);
     this.menu.classList.toggle('up', openUp);
+    const drop = this.pill.offsetWidth || ph;
+    // Not while they are open: they would turn over under the pointer when the page scrolls.
+    if (!this.wrap.classList.contains('open')) {
+      this.wrap.classList.toggle('up', vh - y < PETALS_HEIGHT && y + drop > vh - y);
+      this.wrap.classList.toggle('flip', x + pw < PETALS_WIDTH && vw - x > x + pw);
+    }
     this.wrap.classList.add('show');
     this.wrap.inert = false;
   }
@@ -764,18 +826,24 @@ export class VideoButton {
     this.pill.setAttribute('aria-expanded', 'false');
   }
 
+  /** Shows the empty menu; its session number, or 0 when the player has gone meanwhile. */
+  private openMenu(): number {
+    this.closePetals();
+    this.menuOpen = true;
+    this.pill.setAttribute('aria-expanded', 'true');
+    this.menu.classList.add('open');
+    this.position();
+    return this.menuOpen ? ++this.menuSession : 0;
+  }
+
   private async toggleMenu(): Promise<void> {
     if (this.menuOpen) {
       this.closeMenu();
       return;
     }
     if (!this.current || this.fullscreen.active) return;
-    this.menuOpen = true;
-    this.pill.setAttribute('aria-expanded', 'true');
-    this.menu.classList.add('open');
-    this.position();
-    if (!this.menuOpen) return;
-    const session = ++this.menuSession;
+    const session = this.openMenu();
+    if (!session) return;
     const ctx = this.context();
     this.menu.innerHTML = `<div class="loading"><span class="spin"></span>${t('findingQualities')}</div>`;
     // On a video site's single post / video page "Best quality" works right away: the app picks
@@ -799,7 +867,7 @@ export class VideoButton {
   }
 
   private renderMenu(title: string, key: string, res: VideoOptionsResult | undefined): void {
-    const head = `<div class="head">${prismMark(16)}<span class="t">${esc(titleOf(res, title))}</span><span class="src">${res?.source === 'probe' ? 'Prism' : t('detected')}</span></div>`;
+    const head = `<div class="head">${admMark(16)}<span class="t">${esc(titleOf(res, title))}</span><span class="src">${res?.source === 'probe' ? 'Prism' : t('detected')}</span></div>`;
     if (!res) {
       this.menu.innerHTML = `${head}<div class="note">${t('overlayRestarting')}</div>`;
       return;
@@ -850,30 +918,230 @@ export class VideoButton {
     const ctx = this.context();
     this.closeMenu();
     if (key !== ctx.key) return;
+    await this.send(option, title, ctx, pageUrl);
+  }
+
+  private async send(
+    option: VideoOption,
+    title: string,
+    ctx: { key: string; pageUrl: string },
+    pageUrl?: string,
+    extras: { part?: VideoPart; subtitles?: boolean } = {},
+  ): Promise<void> {
+    this.closePetals();
     const session = this.menuSession;
-    const label = this.pill.querySelector('.label')!;
-    if (this.current) label.textContent = t('sending');
-    const r = await sendInternal<ActionResult>({ kind: 'videoDownload', pageUrl: pageUrl ?? ctx.pageUrl, title, option });
+    const page = pageUrl ?? ctx.pageUrl;
+    const url = option.formatId ? page : option.stream?.url;
+    if (this.current) this.say(t('sending'));
+    const r = await sendInternal<ActionResult>({ kind: 'videoDownload', pageUrl: page, title, option, ...extras });
+    if (r?.ok && url) this.sent.set(ctx.key, [url, ...(this.sent.get(ctx.key) ?? []).filter((u) => u !== url)]);
     if (!this.current || session !== this.menuSession || ctx.key !== this.context().key) return;
     if (r?.ok) {
       this.pill.classList.add('done');
-      label.textContent = t('sentToPrism');
-      this.pill.querySelector('.chev')!.innerHTML = icons.check(14);
+      this.say(t('sentToPrism'), icons.check(14));
     } else {
       this.pill.classList.add('err');
-      label.textContent = r?.error ? t('prismUnavailable') : t('failed');
+      this.say(r?.error ? t('prismUnavailable') : t('failed'), icons.close(14));
       this.pill.title = r?.error ?? t('couldNotReachPrism');
     }
-    setTimeout(() => {
-      if (session === this.menuSession && ctx.key === this.context().key) this.resetPill();
+    clearTimeout(this.wordTimer);
+    this.wordTimer = setTimeout(() => {
+      if (!this.current || ctx.key !== this.context().key) return;
+      this.resetPill();
+      // The pointer came to the drop while the word stood there.
+      if (this.pill.matches(':hover')) this.openPetals();
+      void this.look();
     }, 2200);
+  }
+
+  /** A word beside the drop, and `icon` in it. */
+  private say(text: string, icon?: string): void {
+    this.pill.parentElement!.querySelector('.label')!.textContent = text;
+    if (icon) this.pill.querySelector('.in')!.innerHTML = badge(icon);
   }
 
   private resetPill(): void {
     if (!this.host) return;
     this.pill.classList.remove('done', 'err');
     this.pill.title = t('downloadThisVideo');
-    this.pill.querySelector('.label')!.textContent = t('download');
-    this.pill.querySelector('.chev')!.innerHTML = icons.chevronDown(14);
+    this.say('');
+    this.draw();
+  }
+
+  // ---- what the drop knows ------------------------------------------------------------
+
+  /**
+   * What this video offers, and whether it is in the app's list. About the list only for what was
+   * sent from here, this post's own address, and files on the page's own host: the drop is drawn
+   * in the page, and a page mustn't learn what was downloaded from somewhere else.
+   */
+  private async look(): Promise<void> {
+    const v = this.current;
+    if (!v) return;
+    const ctx = this.context();
+    const still = () => this.current === v && this.context().key === ctx.key;
+    if (!this.seen) {
+      const seen = await sendInternal<Glance>({ kind: 'glance', pageUrl: ctx.pageUrl, sources: ctx.sources, ...(ctx.postUrl ? { postUrl: ctx.postUrl } : {}) });
+      if (!still()) return;
+      if (seen && typeof seen.count === 'number') this.seen = seen;
+      this.draw();
+    }
+    const mine = this.sent.get(ctx.key) ?? [];
+    const own = ctx.sources.map((x) => x.url).filter((u) => new URL(u).host === location.host);
+    const post = ctx.postUrl ?? postUrl(ctx.pageUrl, ctx.pageUrl);
+    const urls = [...new Set([...mine, ...(post ? [post] : []), ...own])];
+    if (!urls.length) return;
+    const list = await sendInternal<Record<string, DownloadBrief>>({ kind: 'known', urls });
+    if (!still() || !list) return;
+    this.drop = dropStateOf(urls.map((u) => ({ mine: mine.includes(u), download: list[u] })));
+    this.draw();
+    // Asked again while it can still change, and only while the drop shows.
+    const live = this.drop.kind === 'running' || this.drop.kind === 'waiting' || (mine.length > 0 && this.drop.kind === 'ready');
+    if (live && !this.pollTimer) this.pollTimer = setInterval(() => void this.look(), POLL_MS);
+    else if (!live) {
+      clearInterval(this.pollTimer);
+      this.pollTimer = undefined;
+    }
+  }
+
+  private draw(): void {
+    if (!this.host || this.pill.classList.contains('done') || this.pill.classList.contains('err')) return;
+    const d = this.drop;
+    const count = this.seen?.count ?? 0;
+    const small = this.compact ? 13 : 16;
+    const inner =
+      d.kind === 'running' ? num(percent(d.level * 100))
+      : d.kind === 'waiting' ? badge(icons.pause(small))
+      : d.kind === 'finished' ? badge(icons.check(small))
+      : d.kind === 'have' ? badge(icons.folder(small))
+      : count > 1 && !this.seen?.site ? num(count > 99 ? '99+' : String(count))
+      : badge(icons.download(small));
+    const face = this.pill.querySelector('.in')!;
+    if (face.innerHTML !== inner) face.innerHTML = inner;
+    // Something to take fills it a little over half; nothing found leaves clear glass.
+    const idle = this.seen && (this.seen.site || this.seen.count > 0 || this.seen.best) ? 0.56 : 0.12;
+    setLevel(this.pill, d.kind === 'ready' ? idle : d.level);
+    this.pill.title = d.kind === 'have' ? `${t('haveAlready')}: ${d.name}` : t('downloadThisVideo');
+    if (this.wrap.classList.contains('open')) this.renderPetals();
+  }
+
+  // ---- petals ---------------------------------------------------------------------------
+
+  private openPetals(): void {
+    if (this.menuOpen || !this.current || this.fullscreen.active) return;
+    if (this.pill.parentElement!.querySelector('.label')!.textContent) return;
+    clearTimeout(this.petalsTimer);
+    this.renderPetals();
+    this.wrap.classList.add('open');
+  }
+
+  private closePetals(): void {
+    clearTimeout(this.petalsTimer);
+    this.wrap?.classList.remove('open');
+  }
+
+  private renderPetals(): void {
+    const list: Array<[string, string, string]> = [];
+    const d = this.drop;
+    if (d.id && d.kind === 'running') list.push(['pause', icons.pause(18), t('pause')]);
+    if (d.id && d.kind === 'waiting') list.push(['resume', icons.play(18), t('resume')]);
+    if (d.id && (d.kind === 'finished' || d.kind === 'have')) list.push(['reveal', icons.folder(18), t('showInFolder')]);
+    const page = this.current ? this.bestTarget(this.context()) : undefined;
+    if (page) {
+      list.push(['best', icons.film(18), t('bestQuality')]);
+      if (this.seen?.parts) {
+        list.push(['audio', icons.audio(18), t('audioOnly')], ['subs', icons.subtitles(18), t('withSubtitles')], ['part', icons.cut(18), t('takePart')]);
+      }
+    } else if (this.seen?.best) list.push(['stream', icons.film(18), `${t('bestQuality')} · ${this.seen.best.label.replace(`${t('video')} · `, '')}`]);
+    list.push(['all', icons.list(18), t('allQualities')]);
+    const html = list.map(([id, icon, label]) => `<button class="petal" type="button" role="menuitem" data-id="${id}">${icon}<span>${esc(label)}</span></button>`).join('');
+    // Drawn again only when it changes: a new element under the pointer would lose a click.
+    if (this.petals.dataset.html === html) return;
+    this.petals.dataset.html = html;
+    this.petals.innerHTML = html;
+  }
+
+  private petal(id: string): void {
+    if (!this.current || this.fullscreen.active) return;
+    const ctx = this.context();
+    const page = this.bestTarget(ctx);
+    const best = (formatId: 'best' | 'audio', label: string): VideoOption => ({ id: `fmt:${formatId}`, label, group: formatId === 'audio' ? 'audio' : 'video', formatId });
+    switch (id) {
+      case 'pause':
+      case 'resume':
+      case 'reveal':
+        if (this.drop.id) void sendInternal({ kind: 'downloadControl', id: this.drop.id, action: id }).then(() => this.look());
+        this.closePetals();
+        break;
+      case 'best':
+        if (page) void this.send(best('best', t('bestQuality')), ctx.title, ctx, page);
+        break;
+      case 'audio':
+        if (page) void this.send(best('audio', t('audioOnly')), ctx.title, ctx, page);
+        break;
+      case 'subs':
+        if (page) void this.send(best('best', t('bestQuality')), ctx.title, ctx, page, { subtitles: true });
+        break;
+      case 'part':
+        if (page) this.openPart(ctx, page);
+        break;
+      case 'stream':
+        if (this.seen?.best) void this.send(this.seen.best, ctx.title, ctx);
+        break;
+      case 'all':
+        void this.toggleMenu();
+        break;
+    }
+  }
+
+  /** "Take a part": two sliders on the video's own length, the moment it's at ready as the start. */
+  private openPart(ctx: { key: string; title: string; pageUrl: string }, page: string): void {
+    const v = this.current;
+    if (!v || !this.openMenu()) return;
+    const head = `<div class="head">${icons.cut(18)}<span class="t">${t('takePart')}</span></div>`;
+    const length = v.duration;
+    if (!Number.isFinite(length) || length < 2) {
+      this.menu.innerHTML = `${head}<div class="empty">${t('partNotReady')}</div>`;
+      return;
+    }
+    let start = Math.min(v.currentTime, length - 1);
+    let end = Math.min(length, start + 30);
+    const row = (id: string, label: string) =>
+      `<div class="end"><b id="${id}-l">${label}</b><output data-out="${id}"></output><button class="now" type="button" data-now="${id}">${t('partNow')}</button><input type="range" min="0" max="${length}" step="any" data-end="${id}" aria-labelledby="${id}-l"></div>`;
+    this.menu.innerHTML = `${head}<div class="part">${row('start', t('partStart'))}${row('end', t('partEnd'))}<button class="get" type="button"></button></div>`;
+    const q = <T extends Element>(sel: string) => this.menu.querySelector<T>(sel)!;
+    const get = q<HTMLButtonElement>('.get');
+    const show = () => {
+      for (const [id, at] of [['start', start], ['end', end]] as const) {
+        q<HTMLInputElement>(`[data-end="${id}"]`).value = String(at);
+        q(`[data-out="${id}"]`).textContent = clock(at);
+      }
+      get.textContent = t('partGet', clock(end - start));
+    };
+    // The two ends push each other along, a second apart at least.
+    const move = (id: string, at: number) => {
+      if (id === 'start') {
+        start = Math.min(Math.max(0, at), length - 1);
+        end = Math.max(end, start + 1);
+      } else {
+        end = Math.max(1, Math.min(at, length));
+        start = Math.min(start, end - 1);
+      }
+      show();
+    };
+    this.menu.querySelectorAll<HTMLInputElement>('[data-end]').forEach((el) => {
+      el.addEventListener('input', () => move(el.dataset.end!, Number(el.value)));
+    });
+    this.menu.querySelectorAll<HTMLButtonElement>('[data-now]').forEach((el) => {
+      el.addEventListener('click', () => move(el.dataset.now!, v.currentTime));
+    });
+    get.addEventListener('click', (e) => {
+      if (!e.isTrusted) return;
+      this.closeMenu();
+      if (ctx.key !== this.context().key) return;
+      const part = { start: Math.round(start * 100) / 100, end: Math.round(end * 100) / 100 };
+      void this.send({ id: 'fmt:best', label: t('bestQuality'), group: 'video', formatId: 'best' }, ctx.title, ctx, page, { part });
+    });
+    show();
   }
 }
