@@ -1,5 +1,6 @@
 # Installs ADM's Windows files without a window, starts each and removes it (GitHub's runner).
 #   ./scripts/try-install.ps1 -Setup <setup.exe> -Msi <msi>
+# ADM_LOOK names a folder for a picture of the window, so that somebody can see it.
 param([Parameter(Mandatory)][string]$Setup, [Parameter(Mandatory)][string]$Msi)
 $ErrorActionPreference = "Stop"
 $hostKey = "HKCU:\Software\Google\Chrome\NativeMessagingHosts\org.adm.host"
@@ -18,6 +19,24 @@ function Test-Starts($name, $exe) {
   Stop-Process -Id $p.Id -Force; $p.WaitForExit()
   Remove-Item Env:\ADM_DATA_DIR
   Write-Host "${name}: starts"
+}
+
+function Save-Look($name, $exe) {
+  if (-not $env:ADM_LOOK) { return }
+  New-Item -ItemType Directory -Force $env:ADM_LOOK | Out-Null
+  $data = Join-Path $env:RUNNER_TEMP ("adm-" + [guid]::NewGuid())
+  New-Item -ItemType Directory $data | Out-Null
+  $env:ADM_DATA_DIR = $data
+  $p = Start-Process $exe -PassThru
+  Start-Sleep 20
+  Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+  $b = [System.Windows.Forms.SystemInformation]::VirtualScreen
+  $picture = New-Object System.Drawing.Bitmap $b.Width, $b.Height
+  [System.Drawing.Graphics]::FromImage($picture).CopyFromScreen($b.Left, $b.Top, 0, 0, $picture.Size)
+  $picture.Save((Join-Path $env:ADM_LOOK "$name.png"))
+  if ($p.HasExited) { Fail "$name with its window ended by itself" }
+  Stop-Process -Id $p.Id -Force; $p.WaitForExit()
+  Remove-Item Env:\ADM_DATA_DIR
 }
 
 # The msi first: it goes where an earlier setup of ADM was, if the registry remembers one.
@@ -44,6 +63,7 @@ if (-not (Test-Path $hostKey)) { Fail "the setup doesn't register the browser he
 $manifest = Get-Content (Get-ItemProperty $hostKey)."(default)" -Raw | ConvertFrom-Json
 if (-not (Test-Path $manifest.path)) { Fail "the browser helper isn't where its registration says: $($manifest.path)" }
 Test-Starts "setup" "$dir\adm.exe"
+Save-Look "windows" "$dir\adm.exe"
 Start-Process "$dir\uninstall.exe" -ArgumentList "/S" -Wait
 foreach ($i in 1..60) { if (-not (Test-Path "$dir\adm.exe")) { break }; Start-Sleep -Milliseconds 500 }
 if (Test-Path "$dir\adm.exe") { Fail "the uninstaller leaves ADM behind" }

@@ -2,6 +2,7 @@
 # Installs ADM's Linux packages one after the other, starts each and removes it (GitHub's runner;
 # needs a display and sudo). The .rpm is only looked into; scripts/try-rpm.sh installs it.
 #   bash scripts/try-install.sh <deb> <rpm> <AppImage>
+# ADM_LOOK names a folder for pictures of the window, so that somebody can see it.
 set -euo pipefail
 deb=$1 rpm=$2 appimage=$3
 ID=chrome-extension://fdmhgkhlbjbbhkcmnjhgbmpcjdpigblm/
@@ -29,11 +30,23 @@ PY
   echo "$1: starts and stops"
 }
 
+look() { # name, program
+  [ -n "${ADM_LOOK:-}" ] || return 0
+  mkdir -p "$ADM_LOOK"
+  local data; data=$(mktemp -d)
+  ADM_DATA_DIR=$data "$2" > "$data/out.txt" 2>&1 &
+  sleep 20
+  import -window root "$ADM_LOOK/$1.png"
+  kill "$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["pid"])' "$data/ipc.json")"
+  sleep 3
+}
+
 sudo apt-get install -y "$(realpath "$deb")"
 [ "$(dpkg-query -W -f '${Status}' adm)" = "install ok installed" ]
 grep -q /usr/bin/adm-native-host /etc/opt/chrome/native-messaging-hosts/org.adm.host.json
 grep -q x-scheme-handler/magnet /usr/share/applications/*.desktop
 starts deb /usr/bin/adm /usr/bin/adm-native-host
+look linux-deb /usr/bin/adm
 sudo apt-get remove -y adm
 [ ! -e /usr/bin/adm ] || { echo "FAILED: the deb leaves ADM behind"; exit 1; }
 [ ! -e /etc/opt/chrome/native-messaging-hosts/org.adm.host.json ] || { echo "FAILED: the browser helper stays registered"; exit 1; }
@@ -45,4 +58,5 @@ echo "rpm: has its files"
 
 chmod +x "$appimage"
 starts AppImage "$(realpath "$appimage")"
+look linux-appimage "$(realpath "$appimage")"
 echo "LINUX INSTALL PASSED"

@@ -13,6 +13,10 @@ on:
         description: Also build two test versions and update from one to the other
         type: boolean
         default: true
+      mac_intel:
+        description: Also build and try the files for Macs with an Intel processor
+        type: boolean
+        default: true
       files_of:
         description: Only try the update, with the test versions of this earlier run (its number)
         default: ''
@@ -93,10 +97,21 @@ jobs:
       - name: Install, start and remove (Windows)
         if: runner.os == 'Windows'
         shell: pwsh
+        env:
+          ADM_LOOK: look
         run: ./scripts/try-install.ps1 -Setup (Get-Item files/*-setup.exe).FullName -Msi (Get-Item files/*.msi).FullName
       - name: Install, start and remove (Linux)
         if: runner.os == 'Linux'
-        run: xvfb-run -a dbus-run-session -- bash scripts/try-install.sh files/*.deb files/*.rpm files/*.AppImage
+        env:
+          ADM_LOOK: look
+        run: xvfb-run -a -s "-screen 0 1360x860x24" dbus-run-session -- bash scripts/try-install.sh files/*.deb files/*.rpm files/*.AppImage
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: look-${{ matrix.name }}
+          path: look
+          if-no-files-found: ignore
+          retention-days: 7
       - name: Install, start and remove (Fedora)
         if: ${{ !cancelled() && steps.files.outcome == 'success' && runner.os == 'Linux' }}
         run: docker run --rm -v "$PWD:/adm:ro" fedora:latest bash /adm/scripts/try-rpm.sh /adm/$(ls files/*.rpm)
@@ -129,6 +144,43 @@ jobs:
             try
             app/src-tauri/binaries
           retention-days: 3
+
+  # The Mac's files are made on the Mac; those for Intel need a computer that can start them.
+  mac:
+    name: mac-x64
+    if: ${{ inputs.files_of == '' && inputs.mac_intel }}
+    runs-on: macos-15-intel
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
+        with:
+          toolchain: stable
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - name: Build
+        run: bash scripts/build-mac.sh x86_64
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: adm-mac-x64
+          path: packaging/out/ADM_*_x64.*
+          if-no-files-found: error
+          retention-days: 7
+      - name: Install, start and stop
+        env:
+          ADM_LOOK: look
+        run: bash scripts/try-mac.sh packaging/out/ADM_*_x64.dmg
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: look-mac-x64
+          path: look
+          if-no-files-found: ignore
+          retention-days: 7
 
   # Apart from the build, so that it can be tried again with the files of an earlier run.
   update:
