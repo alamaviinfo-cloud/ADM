@@ -2291,6 +2291,83 @@ async fn deleting_a_failed_row_leaves_its_twins_files_alone() {
     assert!(!path.exists());
 }
 
+/// A finished file the user took off the list, then the same link again, which came to nothing:
+/// that file isn't the failed download's to delete.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_failed_download_leaves_a_finished_file_of_its_name_alone() {
+    let server = TestServer::start(ServerConfig::default()).await.unwrap();
+    let tmp = tempfile::tempdir().unwrap();
+    let core = core_in(tmp.path()).await;
+    let mut rx = core.subscribe();
+    let kept = tmp.path().join("dl").join("rapor.pdf");
+    std::fs::create_dir_all(kept.parent().unwrap()).unwrap();
+    std::fs::write(&kept, "kept").unwrap();
+    let new = NewItem {
+        url: server.url("/missing/rapor.pdf"),
+        file_name: Some("rapor.pdf".into()),
+        ..Default::default()
+    };
+    let id = core.add_items(vec![new], StartMode::Now).unwrap()[0]
+        .id
+        .clone();
+    let failed = |ev: &CoreEvent| match ev {
+        CoreEvent::Failed(item) if item.id == id => Some(()),
+        _ => None,
+    };
+    wait_event(&mut rx, 30, failed).await;
+    assert_eq!(core.item(&id).unwrap().path(), kept);
+
+    core.redownload(&id).unwrap();
+    wait_event(&mut rx, 30, failed).await;
+    assert_eq!(
+        std::fs::read_to_string(&kept).ok().as_deref(),
+        Some("kept"),
+        "\"Download again\" deleted it"
+    );
+
+    core.delete_items(std::slice::from_ref(&id), true, true)
+        .await
+        .unwrap();
+    assert!(core.item(&id).is_none());
+    assert_eq!(
+        std::fs::read_to_string(&kept).ok().as_deref(),
+        Some("kept"),
+        "deleting with files deleted it"
+    );
+}
+
+/// A file the antivirus found something in counts as failed, but it is whole and the download's
+/// own: it goes with it.
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn deleting_an_infected_download_with_files_deletes_its_file() {
+    let server = TestServer::start(ServerConfig::default()).await.unwrap();
+    let tmp = tempfile::tempdir().unwrap();
+    let core = core_in(tmp.path()).await;
+    // A scanner that finds something in every file (exit code 1).
+    core.update_settings(&serde_json::json!({
+        "antivirus": {"enabled": true, "kind": "custom", "command": "/usr/bin/false", "args": "{file}"},
+    }))
+    .unwrap();
+    let mut rx = core.subscribe();
+    let new = NewItem {
+        url: server.url("/file/infected.bin?size=4096&seed=7"),
+        ..Default::default()
+    };
+    let id = core.add_items(vec![new], StartMode::Now).unwrap()[0]
+        .id
+        .clone();
+    let path = wait_event(&mut rx, 30, |ev| match ev {
+        CoreEvent::Failed(item) if item.id == id => Some(item.path()),
+        CoreEvent::Completed(item) if item.id == id => panic!("the scanner didn't run"),
+        _ => None,
+    })
+    .await;
+    assert!(path.is_file());
+    core.delete_items(&[id], true, true).await.unwrap();
+    assert!(!path.exists());
+}
+
 /// "Download again" while it runs: the old job's end must not take the new job off the list, nor
 /// its file away.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]

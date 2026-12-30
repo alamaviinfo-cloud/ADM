@@ -1936,11 +1936,29 @@ fn move_torrent_files(item: &DownloadItem, to: &Path) -> Result<()> {
 }
 
 fn remove_item_files(item: &DownloadItem, others: &FilesOfOthers) {
+    // Until it is finished a download has a file of another name: one that has this name already
+    // is somebody else's. Only a torrent writes into its own files from the start.
+    let made = item.status == Status::Completed
+        || item.kind == ItemKind::Torrent
+        || failed_when_whole(item);
     // A torrent without a folder of its own has no file or folder of that name (#487).
-    if file_name_stays_inside(item) && !jobs::torrent_flat(item) && !others.has(&item.path()) {
+    if made
+        && file_name_stays_inside(item)
+        && !jobs::torrent_flat(item)
+        && !others.has(&item.path())
+    {
         let _ = std::fs::remove_file(item.path());
     }
     remove_partial_files(item, others);
+}
+
+/// Whether the last try did finish and failed only then: the antivirus found something in the
+/// file, which is there under its own name. A later try, or a delete with files, ends that.
+fn failed_when_whole(item: &DownloadItem) -> bool {
+    item.status == Status::Failed
+        && item.downloaded > 0
+        && item.finished_at.is_some()
+        && item.finished_at >= item.last_try_at
 }
 
 /// Whether the item's file name, joined to its folder, stays in that folder. A name can come
@@ -2193,6 +2211,7 @@ mod tests {
         let item = |name: &str| DownloadItem {
             file_name: name.into(),
             save_dir: save_dir.clone(),
+            status: Status::Completed,
             ..Default::default()
         };
         let mut hostile = vec!["../precious.txt".to_string()];
