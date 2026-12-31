@@ -99,6 +99,15 @@ fn next_serial() -> u64 {
     NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
 }
 
+/// How much of a download is there. Before a stream's list is read again nobody knows what of it
+/// is; until then it is as much as when it stopped, not nothing.
+fn came(now: &prism_engine::ProgressSnapshot, item: &DownloadItem) -> u64 {
+    match now.segments.is_empty() && now.downloaded == 0 && item.resume.is_some() {
+        true => item.downloaded,
+        false => now.downloaded,
+    }
+}
+
 pub(crate) struct EngineJob {
     serial: u64,
     handle: DownloadHandle,
@@ -150,7 +159,7 @@ impl Job {
                 Progress {
                     id: item.id.clone(),
                     status,
-                    downloaded: s.downloaded,
+                    downloaded: came(&s, item),
                     size: s.total.or(item.size),
                     speed: s.speed,
                     eta_secs: s.eta.map(|d| d.as_secs()),
@@ -582,6 +591,25 @@ fn only_files(spec: &serde_json::Value) -> Option<Vec<usize>> {
         .and_then(|v| serde_json::from_value(v).ok())
 }
 
+/// The files (indexes) of a torrent item that are downloaded; `None`: all of them.
+pub(crate) fn torrent_picked(item: &DownloadItem) -> Option<Vec<usize>> {
+    item.request.as_ref().and_then(only_files)
+}
+
+/// Where a file of a torrent item is.
+pub(crate) fn torrent_file(item: &DownloadItem, file: usize) -> Option<PathBuf> {
+    let meta = torrent_layout(item)?;
+    let flat = torrent_flat(item);
+    let path = prism_torrent::file_path(&item.save_dir, &meta, file, flat)?;
+    // Finished, its folder may have got another name since.
+    let own = item.path();
+    if item.status == Status::Completed && !flat && meta.files.len() > 1 && own.is_dir() {
+        let folder = prism_torrent::content_path(&item.save_dir, &meta);
+        return Some(own.join(path.strip_prefix(folder).ok()?));
+    }
+    Some(path)
+}
+
 pub(crate) fn torrent_hash(item: &DownloadItem) -> Option<String> {
     item.request
         .as_ref()?
@@ -877,6 +905,12 @@ fn spawn_engine(core: &Core, item: &DownloadItem, media: bool) -> Result<Job> {
                         i.size = p.size.or(i.size);
                         i.resumable = Some(p.resumable);
                     });
+                    if media {
+                        let follows = job2.handle.stream_files().is_some();
+                        let films = follows.then_some(crate::play::Films::Stream);
+                        crate::play::note(&core2, &id, films);
+                        core2.play_goes_on(&id);
+                    }
                 }
                 DownloadEvent::Retrying { reason, delay, .. } => {
                     *job2.detail.lock() = Some(format!(
@@ -895,6 +929,8 @@ fn spawn_engine(core: &Core, item: &DownloadItem, media: bool) -> Result<Job> {
                 } => {
                     *job2.detail.lock() = None;
                 }
+                // The handle in here would keep the job, and the files it still has open.
+                DownloadEvent::StateChanged { state } if state.is_terminal() => break,
                 _ => {}
             }
         }
@@ -957,11 +993,33 @@ struct VideoState {
     eta: Option<u64>,
 }
 
+/// How a video comes to the disk, as far as watching it meanwhile goes.
+#[derive(Clone, Default)]
+pub(crate) enum Comes {
+    /// The site hasn't answered yet.
+    #[default]
+    Unknown,
+    /// Its picture and its sound (or one file with both), each a file in the work folder.
+    Apart(Vec<Apart>),
+    /// By yt-dlp itself, or as pieces that make no film before the end.
+    Otherwise,
+}
+
+#[derive(Clone)]
+pub(crate) struct Apart {
+    /// Its name in the work folder once it is finished.
+    pub file: String,
+    /// `None`: an earlier run finished it.
+    pub handle: Option<DownloadHandle>,
+}
+
 pub(crate) struct VideoJob {
     serial: u64,
     state: Mutex<VideoState>,
     /// Engine handles of the accelerated streams currently downloading.
     handles: Mutex<Vec<DownloadHandle>>,
+    /// Kept to the job's end: whoever watches reads on while the video is put together.
+    comes: Mutex<Comes>,
     cancel: CancellationToken,
     stop: Mutex<Option<StopKind>>,
 }
@@ -976,6 +1034,7 @@ impl VideoJob {
                 ..Default::default()
             }),
             handles: Mutex::new(Vec::new()),
+            comes: Mutex::default(),
             cancel: CancellationToken::new(),
             stop: Mutex::new(None),
         });
@@ -1015,6 +1074,21 @@ impl VideoJob {
 
     fn set(&self, f: impl FnOnce(&mut VideoState)) {
         f(&mut self.state.lock());
+    }
+
+    pub fn comes(&self) -> Comes {
+        self.comes.lock().clone()
+    }
+
+    /// Notes how the video comes, and in the item which files make the film: with them it can
+    /// be watched while the download rests, too.
+    fn set_comes(&self, core: &Core, id: &str, how: Comes) {
+        let files = match &how {
+            Comes::Apart(all) => Some(all.iter().map(|a| a.file.clone()).collect()),
+            _ => None,
+        };
+        *self.comes.lock() = how;
+        crate::play::note(core, id, files.map(crate::play::Films::Apart));
     }
 
     fn stop(&self, kind: StopKind) {
@@ -1207,6 +1281,7 @@ impl VideoJob {
                         "accelerated video download failed ({e:#}); falling back to yt-dlp"
                     );
                     self.handles.lock().clear();
+                    self.set_comes(core, &item.id, Comes::Otherwise);
                     let job = video.plan_ytdlp_forced(&info, &choice, &opts, &ctx);
                     let done = self.run_ytdlp(core, job).await;
                     // yt-dlp saved the video by itself: what the first try downloaded is of no
@@ -1218,7 +1293,10 @@ impl VideoJob {
                 }
                 Err(e) => Err(e),
             },
-            Plan::YtDlp(job) => self.run_ytdlp(core, job).await,
+            Plan::YtDlp(job) => {
+                self.set_comes(core, &item.id, Comes::Otherwise);
+                self.run_ytdlp(core, job).await
+            }
         }
     }
 
@@ -1285,6 +1363,7 @@ impl VideoJob {
 
         let mut handles = Vec::new();
         let mut optional = Vec::new();
+        let mut film: Vec<(StreamRole, Apart)> = Vec::new();
         for s in &plan.streams {
             let Ok(url) = Url::parse(&s.url) else {
                 continue;
@@ -1308,16 +1387,30 @@ impl VideoJob {
             let resume = stored.get(key).cloned().map(|st| st.with_url(url));
             // A stream an earlier run finished is in place: a finished download keeps no resume
             // state, and starting it again overwrote it from the first byte (#270).
+            let apart = |handle| Apart {
+                file: s.file_name.clone(),
+                handle,
+            };
             if resume.is_none() && temp.join(key).is_file() {
+                film.push((s.role, apart(None)));
                 continue;
             }
             let h = core.0.engine.start(req, resume, limiters_for(core, item));
+            film.push((s.role, apart(Some(h.clone()))));
             if s.optional {
                 optional.push(h.clone());
             }
             handles.push((h, s.optional));
         }
         *self.handles.lock() = handles.iter().map(|(h, _)| h.clone()).collect();
+        // A part's pieces get their header only at the end.
+        let how = match film_of(film) {
+            Some(film) if pieces.is_empty() && plan.post.audio_conversion.is_none() => {
+                Comes::Apart(film)
+            }
+            _ => Comes::Otherwise,
+        };
+        self.set_comes(core, &item.id, how);
         self.set(|s| {
             s.status = Status::Downloading;
             s.detail = None;
@@ -1443,6 +1536,21 @@ impl VideoJob {
             }
         });
     }
+}
+
+/// The streams that make the film, the picture first; `None` when there is no picture.
+fn film_of(all: Vec<(StreamRole, Apart)>) -> Option<Vec<Apart>> {
+    let of = |role| all.iter().find(|(r, _)| *r == role).map(|(_, a)| a.clone());
+    if let Some(both) = of(StreamRole::Muxed) {
+        return Some(vec![both]);
+    }
+    let picture = of(StreamRole::Video)?;
+    Some(
+        [Some(picture), of(StreamRole::Audio)]
+            .into_iter()
+            .flatten()
+            .collect(),
+    )
 }
 
 /// There isn't room on the disk to put a video together (#49). The downloaded streams stay, so a
@@ -1984,6 +2092,9 @@ impl TorrentJob {
             }
         };
         *self.hash.lock() = Some(hash.clone());
+        if let Some(meta) = engine.meta(&hash).or_else(|| torrent_layout(item)) {
+            crate::play::note(core, &item.id, crate::play::films_in(&meta));
+        }
         let started = Instant::now();
         let mut stall = prism_torrent::StallWatch::new(started);
         let mut files_checked = started;
@@ -2411,6 +2522,26 @@ impl Core {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_stream_that_goes_on_doesnt_begin_at_nothing() {
+        let mut now: prism_engine::ProgressSnapshot = serde_json::from_value(serde_json::json!({
+            "state": "probing", "downloaded": 0, "total": null, "speed": 0, "eta": null,
+            "active_connections": 0, "target_connections": 0, "resumable": false,
+            "file_name": null, "path": null, "final_url": null,
+            "elapsed": {"secs": 0, "nanos": 0}, "segments": [],
+        }))
+        .unwrap();
+        let mut item = DownloadItem {
+            downloaded: 700,
+            ..Default::default()
+        };
+        assert_eq!(came(&now, &item), 0, "it begins anew");
+        item.resume = Some(serde_json::json!({}));
+        assert_eq!(came(&now, &item), 700);
+        now.downloaded = 5;
+        assert_eq!(came(&now, &item), 5);
+    }
 
     #[test]
     fn the_video_window_chooses_subtitle_files_for_one_video() {

@@ -67,7 +67,7 @@ function Welcome() {
     <div className="onboard__hero">
       <AdmMark size={84} />
       <h1>
-        {t("One beam.")} <span className="prism-text">{t("Many rays.")}</span>
+        {t("Three streams.")} <span className="prism-text">{t("One arrow.")}</span>
       </h1>
       <p>{t("Prism splits every download into parallel segments, resumes where it stopped and grabs videos from the pages you visit. Three quick steps and you are ready.")}</p>
     </div>

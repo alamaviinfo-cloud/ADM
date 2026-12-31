@@ -39,6 +39,11 @@ impl SpeedMeter {
         self.rate.max(0.0) as u64
     }
 
+    /// Nothing was asked for since the last time: that says nothing about the speed.
+    pub(crate) fn rest(&mut self, total: u64, now: Instant) {
+        (self.last, self.last_total) = (Some(now), total);
+    }
+
     /// Starts from a speed known from elsewhere (0 = nothing known, keeps the current one).
     pub(crate) fn assume(&mut self, rate: u64) {
         if rate > 0 {

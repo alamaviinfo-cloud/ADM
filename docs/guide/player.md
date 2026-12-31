@@ -13,12 +13,16 @@ the places you left them at stay. A new version is offered in the same place and
 
 ## Watching
 
-*Watch* is in the menu of a download (right-click), in its details, and on the card of a finished one.
+*Watch* is in the menu of a download (right-click), in its details, and on the card of a finished one. It is there for
+single files, for videos whose picture and sound come separately (YouTube and the like), for streams (HLS, DASH) and
+for torrents. A torrent with several films asks which one; *Choose files…* has a button beside each film, too.
 
-- The filled parts of the line are there already. Jump anywhere: ADM fetches that place first.
+- The filled parts of the line are there already, picture and sound. Jump anywhere: ADM fetches that place first.
 - When the download is slower than the film, the window says how long to wait to watch without breaks.
 - When the download is paused or fails, what is there can be watched; *Resume* or *Try again* is in the window.
 - Subtitles inside the film, beside it with the same name (`Film.srt`, `Film.tr.srt`), or any file you choose.
+- When the download ends while you watch, the film just goes on. For a video or stream that is put together at the
+  end, its parts take up room beside the finished file until you close the window.
 - The next time it opens where you left it. The last 200 films are remembered.
 
 | Key | |
@@ -33,7 +37,15 @@ the places you left them at stay. A new version is offered in the same place and
 
 ## What can't be watched yet
 
-- Videos whose picture and sound come separately (YouTube and the like), streams and torrents: once they are finished.
+These have no *Watch* until they are finished, because nothing of them could be shown well before that:
+
+- Videos that yt-dlp fetches all by itself: live streams, sites that offer nothing but streams, and *SponsorBlock ›
+  Remove*. Their sound comes only after the whole picture.
+- A part cut out of a longer video.
+- DASH streams in WebM or in a single piece.
+
+Besides:
+
 - Some sites only send a file from its beginning. Then you can move within what is there.
 - Copy-protected films (DRM) aren't opened.
 

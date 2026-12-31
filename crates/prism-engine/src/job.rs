@@ -1,6 +1,7 @@
 //! State shared between a running job and its [`DownloadHandle`]s.
 
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -76,6 +77,9 @@ pub(crate) struct JobShared {
     stop_reason: Mutex<Option<StopReason>>,
     pub meta: Mutex<JobMeta>,
     source: Mutex<Option<ProgressSource>>,
+    /// What an earlier run brought: told until the server has answered and it is known whether the
+    /// download goes on from there.
+    kept: AtomicU64,
     final_state: Mutex<Option<ResumeState>>,
     result: watch::Sender<Option<Result<Completed, EngineError>>>,
 }
@@ -117,10 +121,16 @@ impl JobShared {
                 meter: SpeedMeter::default(),
             }),
             source: Mutex::new(None),
+            kept: AtomicU64::new(0),
             final_state: Mutex::new(None),
             result,
         });
         (job, cmd_rx)
+    }
+
+    pub(crate) fn goes_on_from(&self, resume: Option<&ResumeState>) {
+        let kept = resume.map_or(0, ResumeState::downloaded);
+        self.kept.store(kept, Ordering::Relaxed);
     }
 
     pub(crate) fn meta(&self) -> std::sync::MutexGuard<'_, JobMeta> {
@@ -226,6 +236,13 @@ impl JobShared {
         }
     }
 
+    fn stream(&self) -> Option<Arc<MediaProgress>> {
+        match self.source.lock().expect("source lock").as_ref()? {
+            ProgressSource::Media(m) => Some(m.clone()),
+            _ => None,
+        }
+    }
+
     /// In-memory resume state (not necessarily durable).
     pub(crate) fn resume_state(&self) -> Option<ResumeState> {
         if let Some(s) = self.final_state.lock().expect("final state lock").clone() {
@@ -258,7 +275,7 @@ impl JobShared {
                 (table.downloaded(), table.views(), None)
             }
             Some(ProgressSource::Media(m)) => (m.downloaded(), m.views(), m.total_estimate()),
-            None => (0, Vec::new(), None),
+            None => (self.kept.load(Ordering::Relaxed), Vec::new(), None),
         };
         let m = self.meta();
         ProgressSnapshot {
@@ -390,11 +407,19 @@ impl DownloadHandle {
     /// Somebody reads the file at `at` while it is being downloaded, or nobody any more: that
     /// place is fetched first. `hungry`: the reader has been waiting although the place was asked
     /// for; another connection comes to help. Call it again as the reader moves. Does nothing
-    /// for servers without ranges and for streams (HLS, DASH).
+    /// for servers without ranges; streams (HLS, DASH) have [`DownloadHandle::watch_stream`].
     pub fn watch(&self, at: Option<u64>, hungry: bool) {
         if let Some(t) = self.shared.table() {
             t.watch(at, hungry);
         }
+    }
+
+    /// Whoever reads along waits for this byte, or (`None`) for one of another download that
+    /// belongs to this one, as a film's picture does to its sound. As long as this is said again
+    /// and again (twice a second, say), connections elsewhere hold back where that makes it come
+    /// sooner. Whether they do; `false` for `None`.
+    pub fn reader_waits(&self, at: Option<u64>) -> bool {
+        self.shared.table().is_some_and(|t| t.waits(at))
     }
 
     /// How many bytes from `at` on are in the part file without a gap. They can be read.
@@ -413,6 +438,34 @@ impl DownloadHandle {
     /// Changes whenever something was written; `None` before the transfer begins.
     pub fn written_changed(&self) -> Option<tokio::sync::watch::Receiver<u64>> {
         Some(self.shared.table()?.written_changed())
+    }
+
+    /// What there is of a stream (HLS, DASH), for whoever watches it while it comes. `None` for
+    /// other downloads, before the stream begins, and for one a player couldn't follow.
+    pub fn stream_files(&self) -> Option<Arc<crate::media::StreamFiles>> {
+        self.shared.stream()?.files.clone()
+    }
+
+    /// Somebody watches the stream at this segment of this track, or nobody any more: what lasts
+    /// there comes first, and what follows it, in every track. When all connections are busy
+    /// elsewhere, the one with the least to lose gives way.
+    pub fn watch_stream(&self, at: Option<(usize, usize)>) {
+        if let Some(s) = self.shared.stream() {
+            s.watch(at);
+        }
+    }
+
+    /// Whoever watches waits for this segment. As long as this is said again and again (twice a
+    /// second, say), the other connections hold back where that makes it come sooner.
+    pub fn stream_hungry(&self, at: (usize, usize)) {
+        if let Some(s) = self.shared.stream() {
+            s.hungry(at);
+        }
+    }
+
+    /// Changes whenever a segment of the stream is there.
+    pub fn stream_changed(&self) -> Option<tokio::sync::watch::Receiver<u64>> {
+        Some(self.shared.stream()?.written_changed())
     }
 
     /// Current progress.

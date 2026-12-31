@@ -18,7 +18,7 @@ use url::Url;
 
 use super::net::{self, Ask};
 use super::package::Body;
-use super::{BAD, FAILED, OFF, SLOW, STOPPED, STORE, refusal, write_whole};
+use super::{BAD, FAILED, OFF, SLOW, STOPPED, STORE, SYSTEM, refusal, write_whole};
 use crate::hub::SILENT;
 use crate::manager::Core;
 
@@ -217,6 +217,7 @@ fn error(stop: Stop) -> anyhow::Error {
         Stop::Thrown { message, at } => anyhow!("{FAILED}: {message} ({at})"),
         Stop::Slow => Limit(SLOW, "more than 2 seconds of work, or 30 seconds in all").into(),
         Stop::Memory => Limit(STOPPED, "more than 64 MB of memory").into(),
+        Stop::NoLock => anyhow!(SYSTEM),
         Stop::Gone => anyhow!(STOPPED),
     }
 }

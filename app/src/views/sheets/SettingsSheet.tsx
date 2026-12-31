@@ -1776,7 +1776,7 @@ function About() {
           <Icon name="star" size={15} /> {t("What's new")}
         </button>
       </div>
-      <p className="lead">{t("One beam, many rays. A fast multi-connection download manager with browser integration, video downloading, queues, a scheduler and a site grabber.")}</p>
+      <p className="lead">{t("Three streams, one arrow. A fast multi-connection download manager with browser integration, video downloading, queues, a scheduler and a site grabber.")}</p>
       <button type="button" className="linkbtn about__star" onClick={() => void openUrl(REPO_URL)}>
         {t("Prism is open source. Star it on GitHub")}
       </button>

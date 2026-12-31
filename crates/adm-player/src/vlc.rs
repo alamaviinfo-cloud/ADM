@@ -20,6 +20,8 @@ struct Described {
 
 /// `libvlc_media_slave_type_subtitle`.
 const SUBTITLE: c_int = 0;
+/// `libvlc_media_slave_type_audio`.
+const SOUND: c_int = 1;
 
 /// Plugins, by the beginning of their names, that sending, recording, capturing, effects and discs
 /// need, but no film from a file.
@@ -153,6 +155,14 @@ impl Vlc {
             "--no-osd",
             "--no-snapshot-preview",
             "--quiet",
+            // What is there comes from this computer's disk, so reading far ahead gains nothing.
+            // It would lose a lot: VLC reads on into a place that isn't there yet, far behind
+            // the picture, and hears of no jump until that has come (normally 16 MB, or 30 s of
+            // a stream, and a jump of less than 16 MB waits for everything on the way).
+            "--prefetch-buffer-size=1024",
+            "--prefetch-read-size=256",
+            "--prefetch-seek-threshold=64",
+            "--adaptive-maxbuffer=10000",
         ];
         let options: Vec<CString> = options.iter().map(|o| CString::new(*o).unwrap()).collect();
         let args: Vec<*const c_char> = options.iter().map(|o| o.as_ptr()).collect();
@@ -228,9 +238,17 @@ impl Vlc {
         unsafe { (self.calls.media_player_set_nsobject)(self.player, view) }
     }
 
-    /// Opens the film at this address, and nothing else that it may name.
-    pub fn play(&self, url: &str, at_ms: i64, subtitles: &[PathBuf]) -> Result<()> {
+    /// Opens the film at this address, and nothing else that it may name. `sound`: the address
+    /// of its sound, when that is a file of its own; VLC reads the two side by side.
+    pub fn play(
+        &self,
+        url: &str,
+        sound: Option<&str>,
+        at_ms: i64,
+        subtitles: &[PathBuf],
+    ) -> Result<()> {
         let url = CString::new(url)?;
+        let sound = sound.map(CString::new).transpose()?;
         let mut options = vec![
             // The film itself, never a list that leads somewhere else.
             CString::new(":no-playlist-autostart")?,
@@ -253,6 +271,9 @@ impl Vlc {
             ensure!(!media.is_null(), "{}", last_error(&self.calls));
             for o in &options {
                 (self.calls.media_add_option)(media, o.as_ptr());
+            }
+            if let Some(s) = &sound {
+                (self.calls.media_slaves_add)(media, SOUND, 4, s.as_ptr());
             }
             for s in &subtitles {
                 (self.calls.media_slaves_add)(media, SUBTITLE, 4, s.as_ptr());

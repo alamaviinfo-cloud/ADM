@@ -1,7 +1,7 @@
 // Rules of the film window: what is shown when, and what keys do. No page and no window in here.
 
 export interface Adm {
-  /** What of the file is there, in bytes. */
+  /** What can be watched, in parts of `size`: bytes, or milliseconds of a stream. `speed` counts the same. */
   ranges: { start: number; end: number }[];
   size: number | null;
   speed: number;

@@ -82,9 +82,8 @@ a link to it, or the file itself (*From a file…*). A click on such a link in t
 - An add-on with the same id takes the place of the installed one; the card names that one. Only an update
   from the same link, or from the community's list, keeps what the add-on had stored.
 - *Update* shows up when there is a newer version where it came from. Nothing is updated by itself.
-- *Community* has the add-ons somebody has looked at, once there is a list of them. ADM reads the list about
-  once a day and doesn't tell it what you have installed. One that turns out to be harmful is switched off, and
-  the reason is shown.
+- *Community* has the add-ons somebody has looked at. ADM reads the list about once a day and doesn't tell it what
+  you have installed. One that turns out to be harmful is switched off, and the reason is shown.
 - Some add-ons contain code. It runs in a closed box: it can't see your files, your downloads or your other
   sources, and ADM asks only the sites on the card for it. Your words do go to those sites.
 - Some add-ons have pages of their own; they are in the left panel under *Add-ons*, and a work on them opens

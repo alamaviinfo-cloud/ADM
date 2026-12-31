@@ -40,6 +40,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::net::{Ipv6Addr, SocketAddr};
 use std::num::NonZeroU32;
+use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
@@ -316,6 +317,24 @@ impl TorrentEngine {
         Self::with_options(default_output, opts).await
     }
 
+    /// [`Self::start_offline`] that peers on this computer can call: for tests in which one
+    /// session gives another its torrent.
+    #[doc(hidden)]
+    pub async fn start_offline_seeder(default_output: PathBuf) -> Result<Self> {
+        let opts = SessionOptions {
+            dht: None,
+            disable_trackers: true,
+            disable_local_service_discovery: true,
+            listen: Some(ListenerOptions {
+                listen_addr: (std::net::Ipv4Addr::LOCALHOST, 0).into(),
+                ..Default::default()
+            }),
+            persistence: None,
+            ..Default::default()
+        };
+        Self::with_options(default_output, opts).await
+    }
+
     /// [`Self::start_offline`] with the state kept in `state_dir`, as [`Self::start`] does: for
     /// tests of what survives a restart.
     #[doc(hidden)]
@@ -559,14 +578,35 @@ impl TorrentEngine {
         let id = librqbit::dht::Id20::from_str(info_hash).ok()?;
         let api = librqbit::api::Api::new(self.session.clone(), None);
         let (have, total) = api.api_dump_haves(TorrentIdOrHash::Hash(id)).ok()?;
-        let bytes = have.as_raw_slice();
-        // Most significant bit first: piece 0 is the top bit of the first byte.
-        let has = |i: u32| {
-            bytes
-                .get((i / 8) as usize)
-                .is_some_and(|b| (b >> (7 - i % 8)) & 1 == 1)
+        Some(piece_map(total, runs, |i| {
+            has_piece(have.as_raw_slice(), i)
+        }))
+    }
+
+    /// Which bytes of a file of the torrent are there. `None` while the torrent is starting.
+    pub fn file_ranges(&self, info_hash: &str, file: usize) -> Option<Vec<Range<u64>>> {
+        let handle = self.handle(info_hash)?;
+        let of_file = |m: &librqbit::TorrentMetadata| {
+            let f = m.file_infos.get(file)?;
+            let piece = m.lengths().default_piece_length();
+            Some((f.offset_in_torrent, f.len, u64::from(piece)))
         };
-        Some(piece_map(total, runs, has))
+        let (offset, len, piece) = handle.with_metadata(|m| of_file(m)).ok()??;
+        let api = librqbit::api::Api::new(self.session.clone(), None);
+        let (have, _) = api
+            .api_dump_haves(TorrentIdOrHash::Hash(handle.info_hash()))
+            .ok()?;
+        Some(ranges_in(offset, len, piece, |i| {
+            has_piece(have.as_raw_slice(), i)
+        }))
+    }
+
+    /// Reads along in a file of the torrent, from its beginning. Waits for the check of the
+    /// data that is there already.
+    pub async fn read_along(&self, info_hash: &str, file: usize) -> Result<Reader> {
+        let handle = self.handle(info_hash).context("unknown torrent")?;
+        let stream = handle.stream(file).await?;
+        Ok(Reader(Mutex::new(Box::new(stream))))
     }
 
     /// The peers the torrent is connected to, the ones that sent the most first.
@@ -666,6 +706,43 @@ impl TorrentEngine {
     }
 }
 
+/// Somebody who reads a file of a torrent while it comes. As long as this lives, the pieces from
+/// their place on (the next 32 MB) are asked for before all others; what is read comes from the
+/// file itself, see [`TorrentEngine::file_ranges`].
+pub struct Reader(Mutex<Box<dyn tokio::io::AsyncSeek + Send + Unpin>>);
+
+impl Reader {
+    /// The reader is here now.
+    pub fn at(&self, at: u64) {
+        let mut stream = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        let to = std::io::SeekFrom::Start(at);
+        if let Err(e) = std::pin::Pin::new(&mut **stream).start_seek(to) {
+            tracing::debug!("a torrent's reader: {e}");
+        }
+    }
+}
+
+/// Which bytes of a file are there: `len` bytes from `offset` in the torrent on, whose pieces are
+/// `piece` long; `has` knows which of them are complete and checked.
+fn ranges_in(offset: u64, len: u64, piece: u64, has: impl Fn(u32) -> bool) -> Vec<Range<u64>> {
+    let mut all: Vec<Range<u64>> = Vec::new();
+    if len == 0 || piece == 0 {
+        return all;
+    }
+    for i in offset / piece..=(offset + len - 1) / piece {
+        if !has(i as u32) {
+            continue;
+        }
+        let from = (i * piece).saturating_sub(offset);
+        let to = ((i + 1) * piece - offset).min(len);
+        match all.last_mut() {
+            Some(last) if last.end == from => last.end = to,
+            _ => all.push(from..to),
+        }
+    }
+    all
+}
+
 /// Tells when a downloading torrent has stood still long enough to [restart] it. The wait
 /// doubles after each restart that didn't help (up to [`StallWatch::LONGEST`]), so a torrent
 /// that nobody seeds isn't restarted every minute, and is back to [`StallWatch::FIRST`] once
@@ -714,6 +791,12 @@ impl StallWatch {
         self.wait = (self.wait * 2).min(Self::LONGEST);
         true
     }
+}
+
+/// Whether a piece is there. Most significant bit first: piece 0 is the top bit of the first byte.
+fn has_piece(have: &[u8], i: u32) -> bool {
+    let byte = have.get((i / 8) as usize);
+    byte.is_some_and(|b| (b >> (7 - i % 8)) & 1 == 1)
 }
 
 /// `total` pieces in `runs` (at most one per piece) runs of nearly equal length, each the share
@@ -866,6 +949,17 @@ pub fn file_paths(output_folder: &Path, meta: &TorrentMeta, flat: bool) -> Vec<P
         .filter(|f| stays_inside(&f.path))
         .map(|f| root.join(&f.path))
         .collect()
+}
+
+/// Where a file (by its index) of the torrent is, if its name stays inside `output_folder`.
+pub fn file_path(
+    output_folder: &Path,
+    meta: &TorrentMeta,
+    file: usize,
+    flat: bool,
+) -> Option<PathBuf> {
+    let f = meta.files.iter().find(|f| f.index == file)?;
+    stays_inside(&f.path).then(|| files_root(output_folder, meta, flat).join(&f.path))
 }
 
 /// The folder the paths of the torrent's files start from: `output_folder` for a single file and
@@ -1025,6 +1119,21 @@ mod tests {
         assert_eq!((m.done, m.map.len()), (7, 3));
         assert!(m.map.iter().all(|f| *f == 1.0));
         assert_eq!(piece_map(0, 10, |_| true).done, 0);
+    }
+
+    #[test]
+    fn a_files_bytes_are_there_with_their_pieces() {
+        // Pieces of 10; the file is bytes 25 to 57 of the torrent: pieces 2 to 5.
+        let of = |have: &[u32]| ranges_in(25, 32, 10, |i| have.contains(&i));
+        assert!(of(&[]).is_empty() && of(&[0, 1, 6]).is_empty());
+        let only = |r: Vec<Range<u64>>| (r.len(), r[0].start, r[0].end);
+        assert_eq!(only(of(&[2])), (1, 0, 5));
+        assert_eq!(of(&[3, 5]), [5..15, 25..32]);
+        assert_eq!(only(of(&[2, 3, 4, 5])), (1, 0, 32));
+        assert!(ranges_in(20, 0, 10, |_| true).is_empty());
+        assert_eq!(only(ranges_in(20, 10, 10, |i| i == 2)), (1, 0, 10));
+        assert!(has_piece(&[0b1010_0000], 2) && !has_piece(&[0b1010_0000], 1));
+        assert!(!has_piece(&[0b1010_0000], 9));
     }
 
     fn reading(state: TorrentState, downloaded: u64, speed: u64) -> TorrentProgress {

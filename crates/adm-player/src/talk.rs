@@ -26,6 +26,9 @@ pub struct Open {
     /// ADM's name for this opening; places are told with it.
     pub session: String,
     pub url: String,
+    /// The film's sound, when it comes in a file of its own.
+    #[serde(default)]
+    pub sound: Option<String>,
     pub title: String,
     #[serde(default)]
     pub at_ms: i64,
@@ -44,6 +47,10 @@ pub enum ToAdm {
         session: String,
         at_ms: i64,
         length_ms: i64,
+    },
+    /// The film stands at a place that isn't there: open it anew at this one.
+    Anew {
+        at_ms: i64,
     },
     Resume,
     Retry,
@@ -89,7 +96,7 @@ mod tests {
     #[test]
     fn lines_are_read_and_written() {
         let open: FromAdm = serde_json::from_str(
-            r#"{"open":{"session":"s","url":"http://127.0.0.1:1/k/f","title":"F","atMs":5,"subtitles":["/a.srt"],"page":{"lang":"tr"}}}"#,
+            r#"{"open":{"session":"s","url":"http://127.0.0.1:1/k/f","sound":"http://127.0.0.1:1/k/s","title":"F","atMs":5,"subtitles":["/a.srt"],"page":{"lang":"tr"}}}"#,
         )
         .unwrap();
         let FromAdm::Open(o) = open else { panic!() };
@@ -97,6 +104,7 @@ mod tests {
             (o.at_ms, o.subtitles.len(), &o.page["lang"]),
             (5, 1, &"tr".into())
         );
+        assert!(o.sound.is_some_and(|s| s.ends_with("/s")));
         assert_eq!(
             serde_json::from_str::<FromAdm>("\"end\"").unwrap(),
             FromAdm::End
@@ -111,6 +119,10 @@ mod tests {
             r#"{"place":{"session":"s","atMs":1,"lengthMs":2}}"#
         );
         assert_eq!(serde_json::to_string(&ToAdm::Closed).unwrap(), "\"closed\"");
+        assert_eq!(
+            serde_json::to_string(&ToAdm::Anew { at_ms: 7 }).unwrap(),
+            r#"{"anew":{"atMs":7}}"#
+        );
         let page = |s: &str| serde_json::from_str::<FromPage>(s).unwrap();
         assert_eq!(
             page(r#"{"do":"seek","ms":1500}"#),

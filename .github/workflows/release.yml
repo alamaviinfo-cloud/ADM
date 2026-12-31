@@ -112,6 +112,9 @@ jobs:
           path: look
           if-no-files-found: ignore
           retention-days: 7
+      - name: The closed box of add-ons in these files
+        if: ${{ !cancelled() && steps.files.outcome == 'success' }}
+        run: bash scripts/try-addon-box.sh files
       - name: Install, start and remove (Fedora)
         if: ${{ !cancelled() && steps.files.outcome == 'success' && runner.os == 'Linux' }}
         run: docker run --rm -v "$PWD:/adm:ro" fedora:latest bash /adm/scripts/try-rpm.sh /adm/$(ls files/*.rpm)

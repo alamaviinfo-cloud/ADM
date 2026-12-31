@@ -18,6 +18,9 @@ use crate::{lock, window};
 /// How often the page is told where the film is.
 const BEAT: Duration = Duration::from_millis(200);
 const PLACE_EVERY: Duration = Duration::from_secs(5);
+/// A film that waits for bytes and hasn't moved for so long doesn't hear a jump: VLC sits in
+/// its reading until they come, which may be never.
+const DEAF: Duration = Duration::from_millis(800);
 /// VLC may take this long to stop; then the process ends without it.
 const LAST: Duration = Duration::from_millis(1200);
 
@@ -33,6 +36,34 @@ struct Aim {
     at: i64,
     was: i64,
     moves: u8,
+}
+
+/// Whether the film gets on.
+struct Stands {
+    time: i64,
+    since: Instant,
+    /// ADM says that it waits for bytes.
+    waits: bool,
+}
+
+impl Stands {
+    fn new() -> Self {
+        Self {
+            time: -1,
+            since: Instant::now(),
+            waits: false,
+        }
+    }
+
+    fn look(&mut self, time: i64) {
+        if time != self.time {
+            (self.time, self.since) = (time, Instant::now());
+        }
+    }
+
+    fn is_deaf(&self) -> bool {
+        self.waits && self.since.elapsed() >= DEAF
+    }
 }
 
 /// What VLC has to do in order, away from the window: stopping can take its time.
@@ -66,6 +97,7 @@ struct Playing {
     muted: bool,
     rate: f32,
     aim: Option<Aim>,
+    stands: Stands,
     /// The picture has been there.
     shown: bool,
     audio: (i32, Vec<Track>),
@@ -148,7 +180,8 @@ pub fn run() -> Result<()> {
             engine.stop();
             match job {
                 Work::Play(o) => {
-                    if let Err(e) = engine.play(&o.url, o.at_ms, &o.subtitles) {
+                    let sound = o.sound.as_deref();
+                    if let Err(e) = engine.play(&o.url, sound, o.at_ms, &o.subtitles) {
                         eprintln!("the film didn't start: {e:#}");
                     }
                 }
@@ -164,6 +197,7 @@ pub fn run() -> Result<()> {
         muted: false,
         rate: 1.0,
         aim: None,
+        stands: Stands::new(),
         shown: false,
         audio: (-1, vec![]),
         subs: (-1, vec![]),
@@ -197,6 +231,7 @@ pub fn run() -> Result<()> {
             }
             Event::UserEvent(News::Adm(FromAdm::Adm(state))) => {
                 news = false;
+                now.stands.waits = state["waiting"] == true;
                 if let Some(state) = page.adm(json!({ "adm": state })) {
                     film.tell(&state);
                 }
@@ -254,6 +289,7 @@ pub fn run() -> Result<()> {
             return;
         }
         let state = vlc.state();
+        now.stands.look(vlc.time());
         if vlc.shows() && !now.shown {
             now.shown = true;
             // Only now there is something they work on.
@@ -323,6 +359,7 @@ impl Playing {
     fn begin(&mut self, open: Box<Open>) {
         self.open = Some(open);
         self.aim = None;
+        self.stands = Stands::new();
         self.shown = false;
         self.audio = (-1, vec![]);
         self.subs = (-1, vec![]);
@@ -446,6 +483,11 @@ impl Playing {
                 self.tell_place(vlc);
             }
             FromPage::Seek { ms } if ended => self.again(ms as i64, work),
+            FromPage::Seek { ms } if self.stands.is_deaf() => {
+                // Its answer is an `open`; one is enough.
+                self.stands = Stands::new();
+                say(&ToAdm::Anew { at_ms: ms as i64 });
+            }
             FromPage::Seek { ms } => {
                 let at = (ms as i64).max(0);
                 self.aim = Some(Aim {
@@ -495,6 +537,18 @@ fn does_without_vlc(what: &FromPage, film: &window::Film) {
 #[cfg(test)]
 mod page_tests {
     use super::*;
+
+    #[test]
+    fn only_a_film_that_waits_and_stands_is_deaf() {
+        let mut s = Stands::new();
+        s.look(5);
+        s.since -= DEAF;
+        assert!(!s.is_deaf(), "paused by hand it hears everything");
+        s.waits = true;
+        assert!(s.is_deaf());
+        s.look(6);
+        assert!(!s.is_deaf());
+    }
 
     #[test]
     fn what_comes_before_the_page_listens_is_kept() {

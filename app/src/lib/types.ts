@@ -62,8 +62,19 @@ export interface DownloadItem {
   grabberProject?: string | null;
   media?: MediaInfo | null;
   /** How it was fetched; also what became of its archive (`archive`, #339) and the download
-   * window's "Open when finished" (`openWhenFinished`, #391). */
-  request?: { archive?: ArchiveNote; openWhenFinished?: boolean } | null;
+   * window's "Open when finished" (`openWhenFinished`, #391), and what the film player can show
+   * of it while it comes (`watch`). */
+  request?: { archive?: ArchiveNote; openWhenFinished?: boolean; watch?: Watchable; onlyFiles?: number[] | null } | null;
+}
+
+/** A film in two files, a stream, or the films of a torrent (`play/mod.rs`, `Films`). */
+export type Watchable = "stream" | { apart: string[] } | { files: TorrentFilm[] };
+
+export interface TorrentFilm {
+  index: number;
+  /** Its path in the torrent. */
+  name: string;
+  size: number;
 }
 
 /** What became of a finished archive's extraction (Settings › Downloads › Archives, #339). */

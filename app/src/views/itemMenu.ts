@@ -10,7 +10,7 @@ import { useApp } from "../lib/store";
 import { openFind } from "../lib/spoken";
 import { mediaPath, openSend, openTools, quickConvert } from "../lib/tools";
 import { fullPath } from "../lib/paths";
-import { canWatch, usePlayer, watch, watchable } from "../lib/player";
+import { canWatch, filmEntries, filmsOf, usePlayer, watch, watchable } from "../lib/player";
 import { attempt, type MenuEntry, useUi } from "../lib/ui";
 import { propertiesLabel, showInFolderLabel } from "../lib/platform";
 
@@ -109,7 +109,7 @@ export function itemMenu(ids: string[]): MenuEntry[] {
       ];
   return [
     { label: t("Open"), icon: "open-file", kbd: "Enter", disabled: !done, onSelect: () => one && actions.open(one.id) },
-    ...(one && watchable(one) && usePlayer.getState().info?.supported ? [{ label: t("Watch"), icon: "play" as const, disabled: !canWatch(one, !!st.missing[one.id], st.progress[one.id]), onSelect: () => void watch(one.id) }] : []),
+    ...(one && watchable(one) && usePlayer.getState().info?.supported ? [{ label: t("Watch"), icon: "play" as const, disabled: !canWatch(one, !!st.missing[one.id], st.progress[one.id]), ...(filmsOf(one).length > 1 ? { submenu: filmEntries(one) } : { onSelect: () => void watch(one.id, filmsOf(one)[0]?.index ?? null) }) }] : []),
     { label: showInFolderLabel(), icon: "folder-open", disabled: !one, onSelect: () => one && actions.reveal(one.id) },
     ...sendEntry,
     ...archive,

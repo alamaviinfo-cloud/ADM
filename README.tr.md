@@ -65,8 +65,8 @@ verdiğini gösterir, bilgisayarınıza uyan dosyayı seçer. Bir konuyu takip e
 <table>
 <tr><td width="24%"><b>Tarayıcıda</b></td><td>Videoların üstünde küçük bir damla belirir. Eklenti indirmeleri devralır, PDF'leri ve kitapları yakalar, çevresini çizdiğiniz bağlantıları birlikte indirir. <a href="docs/guide/browser-extension.md">Rehber</a></td></tr>
 <tr><td width="24%"><b>Yayın ve torrent</b></td><td>HLS, DASH, FTP, BitTorrent ve magnet bağlantıları.</td></tr>
-<tr><td width="24%"><b>İnerken izleyin</b></td><td>Mac'te isteğe bağlı bir oynatıcı, filmin ilk parçası gelir gelmez açar. <a href="docs/guide/player.tr.md">Rehber</a></td></tr>
-<tr><td width="24%"><b>Eklentiler</b></td><td>Eklentiyi herkes yazabilir. Kodu, dosyalarınıza ulaşamadığı kapalı bir kutuda çalışır; kod içerenler şimdilik yalnız Mac'te. <a href="docs/guide/addons.tr.md">Rehber</a></td></tr>
+<tr><td width="24%"><b>İnerken izleyin</b></td><td>Mac'te isteğe bağlı bir oynatıcı, filmin ilk parçası gelir gelmez açar: tek dosyalar, YouTube videoları, HLS ve DASH akışları ve torrentler. <a href="docs/guide/player.tr.md">Rehber</a></td></tr>
+<tr><td width="24%"><b>Eklentiler</b></td><td>Eklentiyi herkes yazabilir. Kodu, dosyalarınıza ulaşamadığı kapalı bir kutuda çalışır. <a href="docs/guide/addons.tr.md">Rehber</a></td></tr>
 <tr><td width="24%"><b>Videoların içinde arama</b></td><td>Bir sözün söylendiği saniyeyi bulun, kanalları takip edin, bir gönderinin resimlerini kaydedin.</td></tr>
 <tr><td width="24%"><b>Yüzen damla</b></td><td>Dosyalar inerken öteki pencerelerin üstünde dolar, inen bir şey yokken gizlenir.</td></tr>
 <tr><td width="24%"><b>Sayfaları saklayın</b></td><td>Bir web sayfasını internetsiz açılan tek bir dosyaya dondurur.</td></tr>
@@ -83,8 +83,8 @@ ADM henüz genç. İlk hazır sürüm yolda; o gelene kadar [kendiniz derlersini
 | | Bugünkü durumu |
 |---|---|
 | **macOS**, Apple silicon | Her gün kullanılıyor. |
-| **macOS**, Intel | Aynı kod; henüz derlenip denenmedi. |
-| **Windows** (x64) | Kurulum, güncelleme ve kaldırma otomatik testlerden geçiyor. Kullananlardan haber bekliyoruz. |
+| **macOS**, Intel | Otomatik testlerde kuruluyor ve açılıyor. Kullananlardan haber bekliyoruz. |
+| **Windows** (x64) | Kurulum, güncelleme ve kaldırma otomatik testlerden geçiyor. Henüz her gün kullanılmıyor. |
 | **Linux** (deb, rpm, AppImage) | Windows gibi. |
 | **Android** | Yapılıyor: içinde kendi tarayıcısı olan bir uygulama. |
 

@@ -252,9 +252,10 @@ export const api = {
   playerInstall: () => invoke<string>("player_install"),
   playerRemove: () => invoke<void>("player_remove"),
   /** Opens a film, also one that still comes. Rejects with `player-missing` when there is no player; the main window then offers it. */
-  watch: (id: string, page: { lang: string; rtl: boolean; motion: boolean; texts: Record<string, string> }) => invoke<void>("watch", { id, page }),
+  /** `file`: which of a torrent's films, by its index. */
+  watch: (id: string, file: number | null, page: { lang: string; rtl: boolean; motion: boolean; texts: Record<string, string> }) => invoke<void>("watch", { id, file, page }),
   /** The film the player is to be offered for, once. */
-  playerOfferWaiting: () => invoke<string | null>("player_offer_waiting"),
+  playerOfferWaiting: () => invoke<{ id: string; file: number | null } | null>("player_offer_waiting"),
   /** Followed topics (prism-core `hub/topics.rs`). */
   hubTopics: () => invoke<HubTopic[]>("hub_topics"),
   hubFollowTopic: (request: { words: string; kind: HubKind; commercial: boolean; perDay: number; maxBytes: number }) => invoke<HubTopic>("hub_follow_topic", { request }),

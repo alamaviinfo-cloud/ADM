@@ -218,6 +218,7 @@ impl Engine {
             ResumeKind::Http
         };
         let (job, cmd_rx) = JobShared::new(req.url.clone(), kind, req.speed_limit);
+        job.goes_on_from(resume.as_ref());
         let handle = DownloadHandle {
             shared: job.clone(),
         };

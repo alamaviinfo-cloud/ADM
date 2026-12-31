@@ -2,7 +2,6 @@
 
 use std::collections::VecDeque;
 use std::path::Path;
-use std::process::Stdio;
 use std::time::Duration;
 
 use futures_util::StreamExt;
@@ -10,11 +9,10 @@ use futures_util::future::BoxFuture;
 use futures_util::stream::FuturesUnordered;
 use serde_json::Value;
 use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, BufReader};
-use tokio::process::{Child, Command};
 use tokio::sync::mpsc;
 
-use crate::lock::can_lock;
 use crate::proto::{FromBox, MAX_FROM, Need, Start, Stop, ToBox};
+use crate::start::{Process, start};
 
 /// Requests to the internet in one call, and at the same time.
 const MAX_FETCHES: usize = 20;
@@ -34,7 +32,7 @@ type Out = Box<dyn AsyncRead + Send + Unpin>;
 /// A running box with the code of one add-on. It ends with this value.
 pub struct Sandbox {
     /// Ends with this value.
-    child: Option<Child>,
+    child: Option<Process>,
     /// Lines are written by a task of their own: the box may be writing itself, and reads only
     /// after that.
     to: mpsc::UnboundedSender<ToBox>,
@@ -49,23 +47,16 @@ pub struct Sandbox {
 }
 
 impl Sandbox {
-    /// Starts `exe` as a box and gives it the code. The process gets nothing of ADM's
-    /// environment.
-    pub async fn start(exe: &Path, args: &[&str], start: Start) -> Result<Sandbox, Stop> {
-        let mut child = Command::new(exe)
-            .args(args)
-            .env_clear()
-            .current_dir("/")
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::null())
-            .kill_on_drop(true)
-            .spawn()
-            .map_err(|_| Stop::Gone)?;
-        let (Some(stdin), Some(stdout)) = (child.stdin.take(), child.stdout.take()) else {
-            return Err(Stop::Gone);
+    /// Starts `exe` as a box and gives it the code.
+    pub async fn start(exe: &Path, args: &[&str], code: Start) -> Result<Sandbox, Stop> {
+        let refused = |e: std::io::Error| match e.kind() {
+            // On Windows the start is most of the lock.
+            std::io::ErrorKind::NotFound => Stop::Gone,
+            _ if cfg!(windows) => Stop::NoLock,
+            _ => Stop::Gone,
         };
-        Sandbox::over(stdin, Box::new(stdout), Some(child), start).await
+        let box_ = start(exe, args).map_err(refused)?;
+        Sandbox::over(box_.stdin, box_.stdout, Some(box_.process), code).await
     }
 
     /// The same on a thread of this process, without a lock.
@@ -88,7 +79,7 @@ impl Sandbox {
     async fn over(
         mut stdin: impl AsyncWrite + Send + Unpin + 'static,
         stdout: Out,
-        child: Option<Child>,
+        child: Option<Process>,
         start: Start,
     ) -> Result<Sandbox, Stop> {
         let (to, mut lines) = mpsc::unbounded_channel::<ToBox>();
@@ -116,10 +107,10 @@ impl Sandbox {
         let ready = async {
             loop {
                 match read(&mut s.from, &mut s.line).await? {
-                    // Where there is a lock, it must be on.
-                    FromBox::Ready { locked, exports } if locked || !can_lock() => {
-                        break Ok(exports);
-                    }
+                    FromBox::Ready {
+                        locked: true,
+                        exports,
+                    } => break Ok(exports),
                     FromBox::Log { text } => s.early.push(text),
                     FromBox::Failed { stop } => break Err(stop),
                     _ => break Err(Stop::Gone),
@@ -162,18 +153,14 @@ impl Sandbox {
         if !self.alive
             && let Some(child) = &mut self.child
         {
-            let _ = child.start_kill();
+            child.kill();
         }
         result
     }
 
     /// Whether it can be called. It may have been ended from outside while it rested.
     pub fn is_alive(&mut self) -> bool {
-        self.alive
-            && self
-                .child
-                .as_mut()
-                .is_none_or(|c| matches!(c.try_wait(), Ok(None)))
+        self.alive && self.child.as_mut().is_none_or(Process::runs)
     }
 
     pub fn pid(&self) -> Option<u32> {

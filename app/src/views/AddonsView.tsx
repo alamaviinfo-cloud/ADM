@@ -2,10 +2,10 @@ import { type FormEvent, useEffect, useState } from "react";
 import { Segmented, Switch, TextField } from "../components/Controls";
 import { openMenuAt } from "../components/MenuHost";
 import { Icon } from "../design/icons";
-import { type AddonInfo, type AddonLogLine, api, type HubKind, type ListedAddon } from "../lib/api";
+import { type AddonInfo, type AddonLogLine, api, type Community as CommunityList, type HubKind, type ListedAddon } from "../lib/api";
 import { aboutOf, clock, loadAddons, loadCommunity, matching, offerFrom, removeAddon, switchAddon, tidyLog, useAddons, why } from "../lib/addons";
-import { t } from "../lib/i18n";
-import { openUrl } from "../lib/links";
+import { getLanguage, t } from "../lib/i18n";
+import { openUrl, REPO_URL } from "../lib/links";
 import { attempt, toast } from "../lib/ui";
 import { copyText, pickFile, pickFolder, pickSavePath } from "../lib/win";
 import { AddonIcon } from "./AddonCard";
@@ -139,6 +139,8 @@ function Row({ addon: a }: { addon: AddonInfo }) {
   );
 }
 
+/** How to write one, in the languages the guide has. */
+const guide = () => `${REPO_URL}/blob/main/docs/guide/addons${getLanguage() === "tr" ? ".tr" : ""}.md`;
 const KIND_CHOICES = ["all", ...KINDS.filter((k) => k !== "program")] as const;
 
 /** What the community has looked at. Not there while there is no list. */
@@ -157,10 +159,12 @@ function Community({ installed }: { installed: AddonInfo[] }) {
         </button>
       </div>
       {community.wrong && <p className="hub__wrong">{community.addons.length && !community.wrong.includes("addon-newer") ? t("The newest list can’t be had. This is the last one.") : why(community.wrong).text}</p>}
-      <div className="community__find">
-        <TextField value={words} onChange={setWords} label={t("Search the community’s add-ons")} placeholder={t("Search the community’s add-ons")} icon="search" />
-        <Segmented<HubKind | "all"> size="sm" label={t("Community")} value={kind} onChange={setKind} options={KIND_CHOICES.map((k) => ({ value: k, label: k === "all" ? t("All") : kindName(k) }))} />
-      </div>
+      {community.addons.length > 0 && (
+        <div className="community__find">
+          <TextField value={words} onChange={setWords} label={t("Search the community’s add-ons")} placeholder={t("Search the community’s add-ons")} icon="search" />
+          <Segmented<HubKind | "all"> size="sm" label={t("Community")} value={kind} onChange={setKind} options={KIND_CHOICES.map((k) => ({ value: k, label: k === "all" ? t("All") : kindName(k) }))} />
+        </div>
+      )}
       {shown.length ? (
         <div className="addons__list">
           {shown.map((a) => (
@@ -168,10 +172,20 @@ function Community({ installed }: { installed: AddonInfo[] }) {
           ))}
         </div>
       ) : (
-        <p className="community__none">{asking && !community.addons.length ? t("Looking…") : t("Nothing found")}</p>
+        <p className="community__none">{without(community, asking)}</p>
       )}
+      <button type="button" className="btn btn--sm community__guide" onClick={() => void openUrl(guide())}>
+        <Icon name="external" size={14} /> {t("How to write an add-on")}
+      </button>
     </section>
   );
+}
+
+/** What stands where the add-ons would be. An error has been told above. */
+function without({ addons, wrong }: CommunityList, asking: boolean): string {
+  if (addons.length) return t("Nothing found");
+  if (asking) return t("Looking…");
+  return wrong ? "" : t("Nothing is on the list yet. The first add-on could be yours: a little JavaScript for a site, or no code at all for an archive of your own.");
 }
 
 function Offered({ addon: a, have, busy }: { addon: ListedAddon; have?: AddonInfo; busy: boolean }) {

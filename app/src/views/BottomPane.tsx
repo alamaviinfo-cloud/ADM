@@ -9,7 +9,7 @@ import { formatBytes, formatClock, formatDate, formatDuration, formatSpeed } fro
 import { t, tk } from "../lib/i18n";
 import { PANEL } from "../lib/motion";
 import { fullPath } from "../lib/paths";
-import { canWatch, usePlayer, watch } from "../lib/player";
+import { canWatch, usePlayer, watchFrom } from "../lib/player";
 import { connectionsUnknown, displayName, progressOf, statusView } from "../lib/present";
 import { Ring } from "../lib/ring";
 import { useApp, useCategoriesShown } from "../lib/store";
@@ -88,7 +88,7 @@ function Pane({ id }: { id: string }) {
               <span className="badge badge--accent">{t("{count} conn", { count: details.segments.filter((s) => s.state === "active").length })}</span>
             ) : null}
           </span>
-          {player && watchNow && <IconButton icon="play" size={15} label={t("Watch")} onClick={() => void watch(item.id)} />}
+          {player && watchNow && <IconButton icon="play" size={15} label={t("Watch")} onClick={(e) => watchFrom(e.currentTarget, item)} />}
           <IconButton icon="external" size={15} label={t("Open details window")} onClick={() => actions.details(item.id)} />
           <IconButton icon="chevron-down" size={15} label={t("Hide pane")} onClick={() => useUi.getState().setBottom({ bottomOpen: false })} />
         </div>

@@ -11,9 +11,10 @@ use super::manifest::{Manifest, Texts};
 use super::*;
 use crate::events::CoreEvent;
 
-/// Where the list is: nowhere until ADM's community has one. `ADM_ADDON_LIST` names another
-/// address, to try a list before it is published.
-const LIST_URL: Option<&str> = None;
+/// Where the list is: in ADM's own repository, as it is on `main` now. `ADM_ADDON_LIST` names
+/// another address, to try a list before it is published.
+const LIST_URL: &str =
+    "https://raw.githubusercontent.com/alamaviinfo-cloud/ADM/main/community/list.json";
 /// The version of the list this ADM knows.
 const FORMAT: u64 = 1;
 const MAX_LIST: usize = 4 * 1024 * 1024;
@@ -96,9 +97,9 @@ struct Newer {
 pub(super) fn address() -> Option<String> {
     let named = std::env::var("ADM_ADDON_LIST").ok();
     let named = named.map(|s| s.trim().to_string());
-    named
-        .filter(|s| !s.is_empty())
-        .or_else(|| LIST_URL.map(Into::into))
+    // Tests bring lists of their own, and ask nobody for one.
+    let own = (!cfg!(test)).then(|| LIST_URL.to_string());
+    named.filter(|s| !s.is_empty()).or(own)
 }
 
 fn is_sum(s: &str) -> bool {

@@ -21,6 +21,10 @@ struct Set {
 }
 
 async fn set() -> Set {
+    set_with(ServerConfig::default()).await
+}
+
+async fn set_with(config: ServerConfig) -> Set {
     let dir = tempfile::tempdir().unwrap();
     let core = Core::start(CoreOptions {
         data_dir: dir.path().join("data"),
@@ -36,7 +40,7 @@ async fn set() -> Set {
     .unwrap();
     Set {
         core,
-        server: TestServer::start(ServerConfig::default()).await.unwrap(),
+        server: TestServer::start(config).await.unwrap(),
         dir,
         http: Client::builder().no_proxy().build().unwrap(),
     }
@@ -74,7 +78,7 @@ impl Set {
     async fn open(&self, id: &str) -> Film {
         let begun = Instant::now();
         loop {
-            match self.core.play_open(id).await {
+            match self.core.play_open(id, None).await {
                 Ok(f) => return f,
                 Err(e) => assert!(begun.elapsed() < Duration::from_secs(5), "{e}"),
             }
@@ -141,9 +145,15 @@ async fn missing_bytes_are_waited_for() {
         "{:?}",
         begun.elapsed()
     );
-    let now = s.core.play_state(&film.session).unwrap();
+    let state = || s.core.play_state(&film.session).unwrap();
+    let now = state();
     assert_eq!(now.status, PlayStatus::Downloading);
-    assert!(now.ranges.iter().any(|r| r.contains(&at)) && now.ranges.len() > 1);
+    assert!(now.ranges.iter().any(|r| r.contains(&at)), "{now:?}");
+    // The rest comes, too. On a busy computer this place is there before any other.
+    while state().ranges.len() < 2 {
+        assert!(begun.elapsed() < Duration::from_secs(10), "{:?}", state());
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
     s.core.play_close(&film.session);
     s.core.delete_items(&[id], true, false).await.unwrap();
 }
@@ -272,7 +282,7 @@ async fn closing_or_deleting_ends_a_wait() {
                 s.core.play_state(&film.session).unwrap().status,
                 PlayStatus::Gone
             );
-            assert!(s.core.play_open(&id).await.is_err());
+            assert!(s.core.play_open(&id, None).await.is_err());
         } else {
             s.core.delete_items(&[id], true, false).await.unwrap();
         }
@@ -390,7 +400,11 @@ async fn it_goes_on_while_the_finished_file_is_looked_at() {
         sha256_hex(&all.expect("doesn't wait").unwrap()),
         expected_sha256(SEED, size)
     );
-    let again = s.core.play_open(&id).await.expect("can be opened too");
+    let again = s
+        .core
+        .play_open(&id, None)
+        .await
+        .expect("can be opened too");
     assert!(again.seekable);
     s.done(&id).await;
 }
@@ -445,5 +459,388 @@ async fn downloaded_again_it_is_opened_anew() {
             PlayStatus::Gone
         );
         s.core.delete_items(&[id], true, true).await.unwrap();
+    }
+}
+
+#[cfg(unix)]
+fn script(path: &Path, text: &str) {
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::write(path, format!("#!/bin/sh\n{text}\n")).unwrap();
+    std::fs::set_permissions(path, PermissionsExt::from_mode(0o755)).unwrap();
+}
+
+/// An ffmpeg that takes two seconds and makes "together" of whatever it is given.
+#[cfg(unix)]
+fn stand_in_ffmpeg(s: &Set) -> std::path::PathBuf {
+    let bin = s.dir.path().join("bin");
+    std::fs::create_dir_all(&bin).unwrap();
+    let ffmpeg = "case \"$*\" in *-version*) echo ffmpeg version 7.1; exit 0;; *muxer=*) exit 0;; esac\nfor o; do :; done\nsleep 2\necho together > \"$o\"";
+    script(&bin.join("ffmpeg"), ffmpeg);
+    script(&bin.join("ffprobe"), "echo '{}'");
+    s.core
+        .update_settings(&json!({"video": {"ffmpegPath": bin.join("ffmpeg"), "autoUpdate": false}}))
+        .unwrap();
+    bin
+}
+
+#[cfg(unix)]
+mod in_two_files {
+    //! Videos whose picture and sound come separately, as from YouTube: the core downloads both
+    //! and ffmpeg puts them together. yt-dlp and ffmpeg are played by scripts.
+
+    use super::*;
+
+    const PICTURE: u64 = 24 * MIB;
+    const SOUND: u64 = 3 * MIB;
+
+    /// `more` goes to the address of the picture.
+    async fn video(s: &Set, more: &str) -> String {
+        let fixture = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../prism-video/tests/fixtures/youtube_bbb.json");
+        let text = std::fs::read_to_string(fixture).unwrap();
+        let mut page: serde_json::Value = serde_json::from_str(&text).unwrap();
+        let formats = page["formats"].as_array_mut().unwrap();
+        formats.retain(|f| f["format_id"] == "136" || f["format_id"] == "140");
+        for f in formats {
+            let sound = f["format_id"] == "140";
+            let (size, seed) = if sound {
+                (SOUND, SEED + 1)
+            } else {
+                (PICTURE, SEED)
+            };
+            let more = if sound { "&throttle=256K" } else { more };
+            f["url"] = json!(
+                s.server
+                    .url(&format!("/file/f?size={size}&seed={seed}{more}"))
+            );
+            f["filesize"] = json!(size);
+        }
+        for left in ["thumbnail", "thumbnails", "subtitles", "automatic_captions"] {
+            page[left] = serde_json::Value::Null;
+        }
+        let bin = stand_in_ffmpeg(s);
+        std::fs::write(bin.join("page.json"), page.to_string()).unwrap();
+        let ytdlp = "[ \"$1\" = --version ] && echo 2026.10.10 && exit 0\nsleep 1\ncat \"$(dirname \"$0\")/page.json\"";
+        script(&bin.join("yt-dlp"), ytdlp);
+        let tools = s.dir.path().join("data/tools");
+        std::fs::create_dir_all(&tools).unwrap();
+        std::fs::write(tools.join("deno"), "").unwrap();
+        s.core
+            .update_settings(&json!({"video": {"ytdlpPath": bin.join("yt-dlp")}}))
+            .unwrap();
+        let asked = json!({
+            "pageUrl": "https://www.youtube.com/watch?v=aqz-KE-bpKQ",
+            "title": "Bunny",
+            "choice": {"id": "v720p60", "kind": "video", "label": "720p", "subLabel": "", "container": "mp4", "height": 720},
+            "options": {"container": "mp4"},
+            "mode": {"type": "now"},
+        });
+        let added = s.core.confirm_video(serde_json::from_value(asked).unwrap());
+        added.unwrap()[0].id.clone()
+    }
+
+    async fn sound(s: &Set, film: &Film, range: &str) -> reqwest::Response {
+        let r = s.http.get(film.sound.as_ref().unwrap());
+        r.header("range", range).send().await.unwrap()
+    }
+
+    fn of(seed: u64, from: u64, to: u64) -> Vec<u8> {
+        expected_bytes(seed, from..to)
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn both_are_waited_for_and_go_on_after_the_end() {
+        let s = set().await;
+        let id = video(&s, "&throttle=512K").await;
+        let early = s.core.play_open(&id, None).await.unwrap_err().to_string();
+        assert_eq!(early, "play-early");
+        let film = s.open(&id).await;
+        assert!(film.seekable && film.size == Some(PICTURE + SOUND));
+        let item = s.core.item(&id).unwrap();
+        let noted = &item.request.as_ref().unwrap()["watch"]["apart"];
+        assert_eq!(noted.as_array().unwrap().len(), 2, "{noted}");
+        // A jump: each file is asked for its own place, and gives it before its turn.
+        let (at, by) = (PICTURE * 4 / 5 + 123, SOUND * 4 / 5 + 45);
+        let (range, other) = (
+            format!("bytes={at}-{}", at + 99_999),
+            format!("bytes={by}-{}", by + 9_999),
+        );
+        let begun = Instant::now();
+        let (a, b) = tokio::join!(s.get(&film, &range), sound(&s, &film, &other));
+        assert!(a.bytes().await.unwrap() == of(SEED, at, at + 100_000));
+        assert!(b.bytes().await.unwrap() == of(SEED + 1, by, by + 10_000));
+        assert!(
+            begun.elapsed() < Duration::from_secs(3),
+            "{:?}",
+            begun.elapsed()
+        );
+        let now = s.core.play_state(&film.session).unwrap();
+        assert_eq!(now.status, PlayStatus::Downloading);
+        assert_eq!(now.size, Some(PICTURE + SOUND));
+        assert!(!now.ranges.is_empty() && now.speed > 0);
+        // To the last byte, while the two are put together and their folder goes.
+        let (a, b) = tokio::join!(s.get(&film, "bytes=0-"), sound(&s, &film, "bytes=0-"));
+        let (a, b) = tokio::join!(a.bytes(), b.bytes());
+        assert!(a.unwrap() == of(SEED, 0, PICTURE) && b.unwrap() == of(SEED + 1, 0, SOUND));
+        let state = || s.core.play_state(&film.session).unwrap().status;
+        assert_eq!(state(), PlayStatus::Done);
+        s.done(&id).await;
+        let item = s.core.item(&id).unwrap();
+        assert_eq!(std::fs::read_to_string(item.path()).unwrap(), "together\n");
+        let left: Vec<_> = std::fs::read_dir(&item.save_dir).unwrap().collect();
+        assert_eq!(left.len(), 1, "{left:?}");
+        assert_eq!(state(), PlayStatus::Done);
+        let a = s.get(&film, "bytes=1000-1999").await;
+        assert!(a.bytes().await.unwrap() == of(SEED, 1000, 2000));
+        // From now on it is one file.
+        let film = s.open(&id).await;
+        assert!(film.sound.is_none() && film.size == Some(9));
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn paused_it_is_opened_and_goes_on() {
+        let s = set().await;
+        let id = video(&s, "&throttle=256K").await;
+        let film = s.open(&id).await;
+        let sound_is_there = || {
+            let now = s.core.play_state(&film.session).unwrap();
+            now.ranges.first().is_some_and(|r| r.end > MIB)
+        };
+        s.until("something can be watched", sound_is_there).await;
+        s.core.play_close(&film.session);
+        s.core.pause_items(std::slice::from_ref(&id));
+        s.until("paused", || s.status(&id) == Status::Paused).await;
+        let film = s.open(&id).await;
+        let now = s.core.play_state(&film.session).unwrap();
+        assert_eq!(now.status, PlayStatus::Paused);
+        assert!(
+            film.seekable && now.ranges.first().is_some_and(|r| r.end > MIB / 2),
+            "{now:?}"
+        );
+        let (a, b) = tokio::join!(
+            s.get(&film, "bytes=0-399999"),
+            sound(&s, &film, "bytes=0-99999")
+        );
+        assert!(a.bytes().await.unwrap() == of(SEED, 0, 400_000));
+        assert!(b.bytes().await.unwrap() == of(SEED + 1, 0, 100_000));
+        // What isn't there waits; a jump away ends that at once, and only here.
+        let rest = |url: &str| {
+            s.http
+                .get(url)
+                .header("range", format!("bytes={}-", PICTURE - 500))
+        };
+        let stuck = tokio::spawn(rest(&film.url).send());
+        let stuck = stuck.await.unwrap().unwrap();
+        s.until("it waits", || {
+            s.core.play_state(&film.session).unwrap().waiting
+        })
+        .await;
+        s.core.play_cut(&film.session);
+        let end = tokio::time::timeout(Duration::from_secs(1), stuck.bytes()).await;
+        assert!(end.expect("ends at once").is_err());
+        assert_eq!(
+            rest(&film.url).send().await.unwrap().status(),
+            StatusCode::NOT_FOUND
+        );
+        s.core.play_place(&film.session, 5_000, 100_000).unwrap();
+        let film = s.open(&id).await;
+        assert_eq!(film.at_ms, 5_000);
+        s.core.start_items(std::slice::from_ref(&id));
+        let rest = rest(&film.url).send().await.unwrap().bytes();
+        let rest = tokio::time::timeout(Duration::from_secs(12), rest).await;
+        assert!(rest.expect("goes on").unwrap() == of(SEED, PICTURE - 500, PICTURE));
+        s.core.delete_items(&[id], true, false).await.unwrap();
+        let gone = || s.core.play_state(&film.session).unwrap().status == PlayStatus::Gone;
+        s.until("gone", gone).await;
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn when_ytdlp_does_it_itself_there_is_nothing_to_watch() {
+        let s = set().await;
+        let id = video(&s, "&throttle=512K").await;
+        let film = s.open(&id).await;
+        s.core
+            .update_settings(&json!({"video": {"accelerate": false}}))
+            .unwrap();
+        s.core.pause_items(std::slice::from_ref(&id));
+        s.until("paused", || s.status(&id) == Status::Paused).await;
+        s.core.start_items(std::slice::from_ref(&id));
+        let noted = || {
+            s.core
+                .item(&id)
+                .unwrap()
+                .request
+                .unwrap()
+                .get("watch")
+                .is_some()
+        };
+        s.until("the other way", || !noted()).await;
+        assert_eq!(
+            s.core.play_state(&film.session).unwrap().status,
+            PlayStatus::Gone
+        );
+        let why = s.core.play_open(&id, None).await.unwrap_err().to_string();
+        assert_eq!(why, "play-kind");
+    }
+}
+
+#[cfg(unix)]
+mod streams {
+    //! HLS with a sound of its own; DASH goes the same way.
+
+    use super::*;
+    use prism_testserver::HlsFixture;
+
+    fn fixture() -> HlsFixture {
+        let mut f = HlsFixture::synthetic(1, 60, 100_000, 5);
+        f.audio = Some((0..60).map(|i| vec![i as u8; 10_000 + i].into()).collect());
+        f
+    }
+
+    /// 6.6 MB at 1 MB/s, two minutes of film.
+    async fn stream() -> (Set, HlsFixture, String) {
+        let config = ServerConfig {
+            hls: Some(fixture()),
+            ..Default::default()
+        };
+        let s = set_with(config).await;
+        stand_in_ffmpeg(&s);
+        s.core
+            .update_settings(
+                &json!({"downloads": {"speedLimiterEnabled": true, "speedLimit": 1_000_000}}),
+            )
+            .unwrap();
+        let item = NewItem {
+            url: s.server.url("/hls/master.m3u8"),
+            ..Default::default()
+        };
+        let id = s.core.add_items(vec![item], StartMode::Now).unwrap()[0]
+            .id
+            .clone();
+        (s, fixture(), id)
+    }
+
+    async fn ask(s: &Set, film: &Film, what: &str) -> reqwest::Response {
+        let url = film.url.replace("film.m3u8", what);
+        s.http.get(url).send().await.unwrap()
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn its_segments_are_waited_for_and_go_on_after_the_end() {
+        let (s, f, id) = stream().await;
+        let film = s.open(&id).await;
+        assert!(film.seekable && film.sound.is_none() && film.url.ends_with("/film.m3u8"));
+        let noted = s.core.item(&id).unwrap().request.unwrap();
+        assert_eq!(noted["watch"], "stream");
+        let list = ask(&s, &film, "film.m3u8").await.text().await.unwrap();
+        assert!(
+            list.contains("URI=\"1.m3u8\"") && list.contains("\n0.m3u8"),
+            "{list}"
+        );
+        let track = ask(&s, &film, "1.m3u8").await.text().await.unwrap();
+        assert!(
+            track.contains("#EXTINF:2.000000,\n1/59.seg\n#EXT-X-ENDLIST"),
+            "{track}"
+        );
+        for wrong in ["2.m3u8", "x", "0/60.seg", "2/0.seg", "0/1", "0/../../x"] {
+            assert_eq!(
+                ask(&s, &film, wrong).await.status(),
+                StatusCode::NOT_FOUND,
+                "{wrong}"
+            );
+        }
+        // A jump: five seconds early for the picture, and more for the sound.
+        let begun = Instant::now();
+        for (what, is) in [
+            ("1/50.seg", f.audio.as_ref().unwrap()[50].clone()),
+            ("0/50.seg", f.variants[0].segments[50].clone()),
+            ("0/51.seg", f.variants[0].segments[51].clone()),
+        ] {
+            assert_eq!(
+                ask(&s, &film, what).await.bytes().await.unwrap(),
+                is,
+                "{what}"
+            );
+        }
+        assert!(
+            begun.elapsed() < Duration::from_secs(3),
+            "{:?}",
+            begun.elapsed()
+        );
+        let now = s.core.play_state(&film.session).unwrap();
+        assert_eq!(
+            (now.status, now.size),
+            (PlayStatus::Downloading, Some(120_000))
+        );
+        assert!(
+            now.ranges.iter().any(|r| r.contains(&101_000)),
+            "{:?}",
+            now.ranges
+        );
+        assert!(
+            !now.ranges.iter().any(|r| r.contains(&80_000)),
+            "{:?}",
+            now.ranges
+        );
+        // Through the end: it is put together, and its folder goes.
+        s.done(&id).await;
+        let item = s.core.item(&id).unwrap();
+        assert_eq!(std::fs::read_to_string(item.path()).unwrap(), "together\n");
+        assert_eq!(std::fs::read_dir(&item.save_dir).unwrap().count(), 1);
+        let now = s.core.play_state(&film.session).unwrap();
+        assert_eq!(now.status, PlayStatus::Done);
+        let is = &f.variants[0].segments[33];
+        assert_eq!(&ask(&s, &film, "0/33.seg").await.bytes().await.unwrap(), is);
+        s.core.play_close(&film.session);
+        assert_eq!(
+            ask(&s, &film, "0/33.seg").await.status(),
+            StatusCode::NOT_FOUND
+        );
+        // From now on it is one file.
+        assert!(!s.open(&id).await.url.ends_with(".m3u8"));
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn paused_it_is_opened_and_goes_on() {
+        let (s, f, id) = stream().await;
+        s.until("its beginning is there", || {
+            let details = s.core.item_details(&id).unwrap();
+            details.segments.first().is_some_and(|x| x.state == "done")
+        })
+        .await;
+        s.core.pause_items(std::slice::from_ref(&id));
+        s.until("paused", || s.status(&id) == Status::Paused).await;
+        let film = s.open(&id).await;
+        let first = ask(&s, &film, "0/0.seg").await.bytes().await.unwrap();
+        assert_eq!(first, f.variants[0].segments[0]);
+        let now = s.core.play_state(&film.session).unwrap();
+        assert_eq!(now.status, PlayStatus::Paused);
+        assert_eq!(now.size, Some(120_000));
+        // One that isn't there waits through the pause.
+        let url = film.url.replace("film.m3u8", "0/40.seg");
+        let rest = tokio::spawn(s.http.get(url).send());
+        s.until("it waits", || {
+            s.core.play_state(&film.session).unwrap().waiting
+        })
+        .await;
+        s.core.start_items(std::slice::from_ref(&id));
+        let rest = tokio::time::timeout(Duration::from_secs(4), rest).await;
+        let rest = rest.expect("asked for again after the pause").unwrap();
+        assert_eq!(
+            rest.unwrap().bytes().await.unwrap(),
+            f.variants[0].segments[40]
+        );
+        // Deleted, the wait ends.
+        let url = film.url.replace("film.m3u8", "0/59.seg");
+        s.core.pause_items(std::slice::from_ref(&id));
+        s.until("paused", || s.status(&id) == Status::Paused).await;
+        let rest = tokio::spawn(s.http.get(url).send());
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        s.core.delete_items(&[id], true, false).await.unwrap();
+        let rest = tokio::time::timeout(Duration::from_secs(2), rest).await;
+        let rest = rest.expect("ends").unwrap().unwrap();
+        assert_eq!(rest.status(), StatusCode::NOT_FOUND);
+        let now = s.core.play_state(&film.session).unwrap();
+        assert_eq!(now.status, PlayStatus::Gone);
     }
 }

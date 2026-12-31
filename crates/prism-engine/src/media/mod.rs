@@ -11,8 +11,11 @@ pub(crate) mod dash;
 pub(crate) mod hls;
 pub(crate) mod limits;
 mod remux;
+mod watch;
 
-use std::collections::{HashMap, HashSet, VecDeque};
+pub use watch::{StreamFiles, StreamSegment, StreamTrack};
+
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
@@ -27,6 +30,7 @@ use crate::config::EngineConfig;
 use crate::engine::EngineInner;
 use crate::error::EngineError;
 use crate::filename::{self, part_path_for};
+use crate::hold::{BREATH, Hold};
 use crate::http::client::{ClientSpec, base_tls_config, build_client};
 use crate::http::fetcher::error_chain;
 use crate::http::{base_headers, header_string, parse_content_range};
@@ -40,6 +44,7 @@ use crate::request::{
 };
 use crate::resume::{MediaResumeState, RESUME_STATE_VERSION, ResumeKind, ResumeState};
 use crate::storage;
+use watch::{Active, Queue};
 
 /// Largest manifest accepted.
 const MAX_MANIFEST: usize = 16 << 20;
@@ -59,6 +64,8 @@ pub(crate) struct MediaSegment {
     /// Byte range `[start, end)` within `url`.
     pub range: Option<(u64, u64)>,
     pub key: Option<KeyRef>,
+    /// What a player has to know of it.
+    pub shown: StreamSegment,
 }
 
 /// What a track carries.
@@ -77,6 +84,8 @@ pub(crate) struct Track {
     pub id: String,
     /// File extension of the concatenated raw track.
     pub ext: &'static str,
+    /// The film player reads segments of this sort.
+    pub plays: bool,
     pub segments: Vec<MediaSegment>,
 }
 
@@ -268,11 +277,16 @@ pub(crate) struct MediaProgress {
     counts: Vec<u32>,
     work_dir: PathBuf,
     kind: MediaKind,
+    queue: Mutex<Queue>,
+    hold: Mutex<Hold>,
+    /// For whoever watches the stream while it comes.
+    pub(crate) files: Option<Arc<StreamFiles>>,
+    written: tokio::sync::watch::Sender<u64>,
 }
 
 struct MediaInner {
     done: Vec<bool>,
-    active: HashSet<usize>,
+    active: HashMap<usize, Active>,
     done_bytes: u64,
     done_count: usize,
 }
@@ -282,9 +296,13 @@ impl MediaProgress {
         let done_count = done.iter().filter(|d| **d).count();
         Self {
             downloaded: AtomicU64::new(done_bytes),
+            queue: Mutex::new(Queue::new(plan, &done)),
+            hold: Mutex::default(),
+            files: StreamFiles::new(plan, &work_dir),
+            written: Default::default(),
             inner: Mutex::new(MediaInner {
                 done,
-                active: HashSet::new(),
+                active: HashMap::new(),
                 done_bytes,
                 done_count,
             }),
@@ -328,7 +346,7 @@ impl MediaProgress {
                 speed: 0,
                 status: if *d {
                     SegmentStatus::Done
-                } else if g.active.contains(&i) {
+                } else if g.active.contains_key(&i) {
                     SegmentStatus::Active
                 } else {
                     SegmentStatus::Idle
@@ -373,8 +391,57 @@ impl MediaProgress {
         })
     }
 
-    fn start(&self, i: usize) {
-        self.lock().active.insert(i);
+    fn queue(&self) -> std::sync::MutexGuard<'_, Queue> {
+        self.queue.lock().expect("media queue")
+    }
+
+    fn start(&self, i: usize) -> Active {
+        let active = Active::default();
+        self.lock().active.insert(i, active.clone());
+        active
+    }
+
+    /// Somebody watches the stream at this segment, or nobody does any more: what lasts there is
+    /// fetched first, in every track.
+    pub(crate) fn watch(&self, at: Option<(usize, usize)>) {
+        let Some(files) = &self.files else { return };
+        match at {
+            Some(_) => files.watch(),
+            None => files.leave(),
+        }
+        let at = at.and_then(|(track, segment)| files.global(track, segment));
+        let wanted = self.queue().watch(at);
+        if wanted > 0 {
+            watch::who_leaves(&mut self.lock().active, &self.queue, wanted);
+        }
+    }
+
+    /// Somebody waits for this segment; to be said again as long as they do.
+    pub(crate) fn hungry(&self, (track, segment): (usize, usize)) {
+        let files = self.files.as_ref();
+        if let Some(i) = files.and_then(|f| f.global(track, segment)) {
+            let span = self.queue().span(i);
+            self.hold().ask(Instant::now(), span);
+        }
+    }
+
+    fn hold(&self) -> std::sync::MutexGuard<'_, Hold> {
+        self.hold.lock().expect("media hold")
+    }
+
+    /// Lets a segment that somebody waits for go before this one.
+    async fn hold_back(&self, i: usize) {
+        let span = self.queue().span(i);
+        let since = Instant::now();
+        // Headers are small, and always of use.
+        let holds = || span.0 != span.1 && self.hold().holds(Instant::now(), span);
+        while since.elapsed() < BREATH && holds() {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    }
+
+    pub(crate) fn written_changed(&self) -> tokio::sync::watch::Receiver<u64> {
+        self.written.subscribe()
     }
 
     fn finish(&self, i: usize, bytes: Option<u64>) {
@@ -386,7 +453,16 @@ impl MediaProgress {
             g.done[i] = true;
             g.done_count += 1;
             g.done_bytes += b;
+            self.written.send_modify(|n| *n += b);
         }
+    }
+
+    /// Its connection goes to a more urgent segment: it is fetched again later.
+    fn let_go(&self, i: usize, active: &Active) {
+        self.lock().active.remove(&i);
+        let lost = active.bytes.load(Ordering::Relaxed);
+        self.downloaded.fetch_sub(lost, Ordering::Relaxed);
+        self.queue().back(i);
     }
 
     fn all_done(&self) -> bool {
@@ -405,7 +481,6 @@ struct Fetch {
     headers: StreamHeaders,
     plan: MediaPlan,
     progress: Arc<MediaProgress>,
-    queue: Mutex<VecDeque<usize>>,
     keys: tokio::sync::Mutex<HashMap<Url, [u8; 16]>>,
     limiters: Vec<Arc<RateLimiter>>,
     work_dir: PathBuf,
@@ -443,8 +518,14 @@ impl Fetch {
         Ok(key)
     }
 
-    /// Downloads one segment into memory (rate limited), decrypting if needed.
-    async fn download(&self, seg: &MediaSegment) -> Result<Vec<u8>, EngineError> {
+    /// Downloads one segment into memory (rate limited), decrypting if needed. `came` counts
+    /// what is added to the progress, for the case that it is let go in the middle.
+    async fn download(
+        &self,
+        global: usize,
+        seg: &MediaSegment,
+        came: &AtomicU64,
+    ) -> Result<Vec<u8>, EngineError> {
         let mut rb = self
             .client
             .get(seg.url.clone())
@@ -481,6 +562,7 @@ impl Fetch {
         let mut data = Vec::with_capacity(want.unwrap_or(1 << 20) as usize);
         let mut seen = 0u64;
         loop {
+            self.progress.hold_back(global).await;
             let chunk = tokio::time::timeout(self.read_timeout, resp.chunk())
                 .await
                 .map_err(|_| EngineError::Timeout)?
@@ -501,6 +583,7 @@ impl Fetch {
                 self.progress
                     .downloaded
                     .fetch_add((hi - lo) as u64, Ordering::Relaxed);
+                came.fetch_add((hi - lo) as u64, Ordering::Relaxed);
             }
             if want.is_some_and(|w| data.len() as u64 >= w) {
                 break;
@@ -513,6 +596,7 @@ impl Fetch {
             self.progress
                 .downloaded
                 .fetch_sub(data.len() as u64, Ordering::Relaxed);
+            came.fetch_sub(data.len() as u64, Ordering::Relaxed);
             return Err(EngineError::network("media segment truncated"));
         }
         if let Some(k) = &seg.key {
@@ -531,24 +615,29 @@ impl Fetch {
         self: Arc<Self>,
         stop: tokio_util::sync::CancellationToken,
     ) -> Result<(), EngineError> {
-        loop {
+        'segments: loop {
             if stop.is_cancelled() {
                 return Ok(());
             }
-            let Some(global) = self.queue.lock().expect("media queue").pop_front() else {
+            let Some(global) = self.progress.queue().next() else {
                 return Ok(());
             };
             let (t, s) = self.plan.locate(global);
             let seg = self.plan.tracks[t].segments[s].clone();
-            self.progress.start(global);
+            let active = self.progress.start(global);
             let mut backoff = Backoff::default();
             let mut attempt = 0u32;
             let data = loop {
                 let r = tokio::select! {
-                    r = self.download(&seg) => r,
+                    r = self.download(global, &seg, &active.bytes) => r,
                     _ = stop.cancelled() => {
                         self.progress.finish(global, None);
                         return Ok(());
+                    }
+                    // Only while somebody watches.
+                    _ = active.let_go.notified() => {
+                        self.progress.let_go(global, &active);
+                        continue 'segments;
                     }
                 };
                 match r {
@@ -598,21 +687,31 @@ fn write_segment(path: &Path, data: &[u8]) -> std::io::Result<()> {
 }
 
 /// Concatenates the segments of each track into `track{t}.{ext}` files.
-fn concat_tracks(plan: &MediaPlan, work_dir: &Path) -> std::io::Result<Vec<PathBuf>> {
+fn concat_tracks(
+    plan: &MediaPlan,
+    work_dir: &Path,
+    files: Option<&StreamFiles>,
+) -> std::io::Result<Vec<PathBuf>> {
     use std::io::Write;
     let mut out = Vec::new();
+    let mut sizes = Vec::new();
     let mut global = 0usize;
     for (t, track) in plan.tracks.iter().enumerate() {
         let path = work_dir.join(format!("track{t}.{}", track.ext));
         let mut w = std::io::BufWriter::with_capacity(1 << 20, std::fs::File::create(&path)?);
+        let mut own = Vec::with_capacity(track.segments.len());
         for _ in &track.segments {
             let mut r = std::fs::File::open(seg_file(work_dir, global))?;
-            std::io::copy(&mut r, &mut w)?;
+            own.push(std::io::copy(&mut r, &mut w)?);
             global += 1;
         }
         w.flush()?;
         w.into_inner().map_err(|e| e.into_error())?.sync_all()?;
         out.push(path);
+        sizes.push(own);
+    }
+    if let Some(files) = files {
+        files.keep(&out, &sizes);
     }
     Ok(out)
 }
@@ -830,7 +929,7 @@ async fn run_inner(
     let progress = Arc::new(MediaProgress::new(
         &plan,
         work_dir.clone(),
-        done.clone(),
+        done,
         done_bytes,
     ));
     {
@@ -871,13 +970,6 @@ async fn run_inner(
         headers,
         plan: plan.clone(),
         progress: progress.clone(),
-        queue: Mutex::new(
-            done.iter()
-                .enumerate()
-                .filter(|(_, d)| !**d)
-                .map(|(i, _)| i)
-                .collect(),
-        ),
         keys: tokio::sync::Mutex::new(HashMap::new()),
         limiters,
         work_dir: work_dir.clone(),
@@ -903,6 +995,7 @@ async fn run_inner(
             }
             _ = meter_tick.tick() => {
                 let active = progress.lock().active.len() as u32;
+                progress.hold().look(Instant::now(), progress.downloaded());
                 job.update_rates(progress.downloaded(), progress.total_estimate(), active, connections as u32);
             }
         }
@@ -919,7 +1012,8 @@ async fn run_inner(
     job.set_state(DownloadState::Merging);
     let plan2 = plan.clone();
     let wd = work_dir.clone();
-    let tracks = tokio::task::spawn_blocking(move || concat_tracks(&plan2, &wd))
+    let files = progress.files.clone();
+    let tracks = tokio::task::spawn_blocking(move || concat_tracks(&plan2, &wd, files.as_deref()))
         .await
         .map_err(|e| Box::new((EngineError::internal(e), state.clone())))?
         .map_err(|e| Box::new((EngineError::from_io(&e, 0), state.clone())))?;
@@ -959,6 +1053,9 @@ async fn run_inner(
         main
     };
     let _ = std::fs::remove_dir_all(&work_dir);
+    if let Some(files) = &progress.files {
+        files.settle();
+    }
     let size = std::fs::metadata(&output).map(|m| m.len()).unwrap_or(0);
     {
         let mut m = job.meta();

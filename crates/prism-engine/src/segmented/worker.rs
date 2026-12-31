@@ -9,6 +9,7 @@ use super::table::{AcquireKind, Assignment, UNKNOWN_END, WorkerId};
 use super::{ChunkStream, FailKind, FetchError, InitialStream, RangeFetcher, SegCtx, WorkerExit};
 use crate::backoff::Backoff;
 use crate::error::EngineError;
+use crate::hold::BREATH;
 use crate::hostlimits::HostPermit;
 use crate::limiter::{acquire_all, any_limited};
 use crate::progress::DownloadEvent;
@@ -387,6 +388,18 @@ impl<F: RangeFetcher> Worker<F> {
         let started = Instant::now();
         let start_cursor = *cursor;
         loop {
+            // On a line that all share, what a reader waits for comes first.
+            let since = Instant::now();
+            while ctx.table.holds(*cursor) && since.elapsed() < BREATH {
+                if !a.race && ctx.table.gives_way(self.id) {
+                    return Ok(Pump::GiveWay);
+                }
+                tokio::select! {
+                    biased;
+                    _ = ctx.stop.cancelled() => return Ok(Pump::Stopped),
+                    _ = tokio::time::sleep(Duration::from_millis(50)) => {}
+                }
+            }
             let next = tokio::select! {
                 biased;
                 _ = ctx.stop.cancelled() => return Ok(Pump::Stopped),

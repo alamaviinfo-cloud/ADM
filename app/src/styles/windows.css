@@ -141,6 +141,8 @@
 .tree-head .field__label { margin: 0; }
 .trow { display: grid; grid-template-columns: 16px 16px 16px minmax(0, 1fr) auto; gap: 8px; align-items: center; height: 30px; padding-inline-end: 12px; font-size: 12.5px; }
 .trow:hover { background: var(--state-hover); }
+.trow__end { display: inline-flex; align-items: center; gap: 6px; }
+.trow__end .tb-btn { width: 24px; height: 24px; }
 .trow__twist { display: grid; place-items: center; color: var(--text-tertiary); width: 16px; height: 16px; }
 
 /* ---- completion ---------------------------------------------------------------- */

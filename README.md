@@ -65,8 +65,8 @@ allows, and picks the file that fits your computer. Follow a topic and new works
 <table>
 <tr><td width="24%"><b>In your browser</b></td><td>A small drop appears on videos. The extension takes over downloads, catches PDFs and books, and fetches all the links you draw around. <a href="docs/guide/browser-extension.md">Guide</a></td></tr>
 <tr><td width="24%"><b>Streams and torrents</b></td><td>HLS, DASH, FTP, BitTorrent and magnet links.</td></tr>
-<tr><td width="24%"><b>Watch while it downloads</b></td><td>On the Mac an optional player opens a film as soon as its first part is there. <a href="docs/guide/player.md">Guide</a></td></tr>
-<tr><td width="24%"><b>Add-ons</b></td><td>Anyone can write one. Its code runs in a closed box that can't reach your files; add-ons with code run on the Mac only as yet. <a href="docs/guide/addons.md">Guide</a></td></tr>
+<tr><td width="24%"><b>Watch while it downloads</b></td><td>On the Mac an optional player opens a film as soon as its first part is there: plain files, YouTube videos, HLS and DASH streams, and torrents. <a href="docs/guide/player.md">Guide</a></td></tr>
+<tr><td width="24%"><b>Add-ons</b></td><td>Anyone can write one. Its code runs in a closed box that can't reach your files. <a href="docs/guide/addons.md">Guide</a></td></tr>
 <tr><td width="24%"><b>Search inside videos</b></td><td>Find the second a word was said, follow channels, save the pictures of a post.</td></tr>
 <tr><td width="24%"><b>Floating drop</b></td><td>It fills on top of your other windows while files come in, and hides when nothing does.</td></tr>
 <tr><td width="24%"><b>Keep a page</b></td><td>Freezes a web page into one file that opens without the internet.</td></tr>
@@ -83,8 +83,8 @@ ADM is young. The first ready-made release is on its way; until then you [build 
 | | How it stands today |
 |---|---|
 | **macOS**, Apple silicon | Used every day. |
-| **macOS**, Intel | Same code; not built and tried yet. |
-| **Windows** (x64) | Installing, updating and removing pass automatic tests. We'd love to hear from people who use it. |
+| **macOS**, Intel | Installs and starts in automatic tests. We'd love to hear from people who use it. |
+| **Windows** (x64) | Installing, updating and removing pass automatic tests. Not used every day yet. |
 | **Linux** (deb, rpm, AppImage) | As on Windows. |
 | **Android** | In the making: an app with a browser of its own inside. |
 

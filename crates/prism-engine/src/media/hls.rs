@@ -3,6 +3,7 @@
 
 use std::collections::HashMap;
 use std::sync::Arc;
+use std::time::Duration;
 
 use aes::cipher::{BlockDecryptMut, KeyIvInit, block_padding::Pkcs7};
 use m3u8_rs::{
@@ -13,7 +14,7 @@ use url::Url;
 
 use super::limits::{MAX_SEGMENTS, UrlBudget, too_many_segments};
 use super::{
-    KeyRef, MediaPlan, MediaSegment, StreamHeaders, Track, TrackKind, fetch_text,
+    KeyRef, MediaPlan, MediaSegment, StreamHeaders, StreamSegment, Track, TrackKind, fetch_text,
     name_from_manifest,
 };
 use crate::error::EngineError;
@@ -346,7 +347,17 @@ pub(crate) fn build_track(
                     None => None,
                 };
                 budget.charge(&url)?;
-                segments.push(MediaSegment { url, range, key });
+                let shown = StreamSegment {
+                    length: Duration::ZERO,
+                    init: true,
+                    cut: false,
+                };
+                segments.push(MediaSegment {
+                    url,
+                    range,
+                    key,
+                    shown,
+                });
             }
         }
         let url = join(&s.uri)?;
@@ -364,15 +375,27 @@ pub(crate) fn build_track(
             iv: iv.unwrap_or_else(|| sequence_iv(media.media_sequence + i as u64)),
         });
         budget.charge(&url)?;
-        segments.push(MediaSegment { url, range, key });
+        let shown = StreamSegment {
+            length: Duration::try_from_secs_f32(s.duration).unwrap_or_default(),
+            init: false,
+            cut: s.discontinuity,
+        };
+        segments.push(MediaSegment {
+            url,
+            range,
+            key,
+            shown,
+        });
     }
     let first = segments
         .first()
         .map(|s| s.url.clone())
         .unwrap_or_else(|| base.clone());
+    let ext = extension_for(&first, map.is_some(), kind);
     Ok(Track {
         id,
-        ext: extension_for(&first, map.is_some(), kind),
+        ext,
+        plays: ext != "mp3",
         segments,
     })
 }

@@ -18,7 +18,8 @@
 //! * While somebody **watches** the file ([`SegmentTable::watch`]), the place they are at comes
 //!   before all of this: if no connection gets there soon, the one whose rest would be done last
 //!   leaves its work and starts there. For a watcher that still has to wait one more is kept
-//!   near the place, each a short stretch behind the other.
+//!   near the place, each a short stretch behind the other; and as long as they wait, the
+//!   connections elsewhere hold back ([`crate::hold`]).
 //!
 //! A single mutex protects the table. It is taken once per received network chunk (tens of
 //! kilobytes), which is negligible next to the copy and syscall costs of the data itself, and
@@ -26,9 +27,10 @@
 
 use std::ops::Range;
 use std::sync::Mutex;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
+use crate::hold::Hold;
 use crate::progress::{SegmentStatus, SegmentView};
 use crate::resume::SegmentState;
 use crate::speed::SpeedMeter;
@@ -174,6 +176,7 @@ struct Inner {
     min_split: u64,
     splittable: bool,
     watched: Watched,
+    hold: Hold,
 }
 
 /// A place in the file somebody reads while it is being fetched (a film that is watched).
@@ -194,6 +197,13 @@ pub(crate) struct SegmentTable {
     watched_at: AtomicU64,
     /// Changes whenever something was written.
     written: tokio::sync::watch::Sender<u64>,
+    /// Somebody has waited for a place; without that nobody ever holds back.
+    held: AtomicBool,
+}
+
+/// A connection's place, as [`Hold`] wants it.
+fn span_of(cursor: u64) -> (f64, f64) {
+    (cursor as f64, cursor as f64 + 1.0)
 }
 
 fn align_down(v: u64) -> u64 {
@@ -227,9 +237,11 @@ impl SegmentTable {
                 min_split: min_split.max(SPLIT_ALIGN),
                 splittable: splittable && total.is_some(),
                 watched: Watched::default(),
+                hold: Hold::default(),
             }),
             downloaded: AtomicU64::new(0),
             watched_at: AtomicU64::new(u64::MAX),
+            held: AtomicBool::new(false),
             written: Default::default(),
         }
     }
@@ -250,9 +262,11 @@ impl SegmentTable {
                 min_split: min_split.max(SPLIT_ALIGN),
                 splittable: true,
                 watched: Watched::default(),
+                hold: Hold::default(),
             }),
             downloaded: AtomicU64::new(downloaded),
             watched_at: AtomicU64::new(u64::MAX),
+            held: AtomicBool::new(false),
             written: Default::default(),
         }
     }
@@ -482,6 +496,37 @@ impl SegmentTable {
             })
             .max_by(|a, b| a.1.cmp(&b.1).then(a.2.total_cmp(&b.2)));
         g.watched.gives_way = last.map(|(w, ..)| w);
+    }
+
+    /// The reader waits for this byte, or (`None`) for one of the film's other file; to be said
+    /// again as long as they do. Whether connections elsewhere hold back for it.
+    pub(crate) fn waits(&self, at: Option<u64>) -> bool {
+        self.held.store(true, Ordering::Relaxed);
+        let mut g = self.lock();
+        let now = Instant::now();
+        match at {
+            Some(at) if g.splittable => {
+                // One that gets there soon, as `wanted` sees it, is what is waited for.
+                let comes = |s: &&Seg| {
+                    let there = s.owner.is_some() && s.pos <= at && at < s.end;
+                    there && at - s.pos < SOON.max(s.rate())
+                };
+                let from = g.segs.iter().find(comes).map_or(at, |s| s.pos);
+                let near = (from as f64, at.saturating_add(STEP) as f64);
+                g.hold.ask(now, near)
+            }
+            Some(_) => false,
+            None => {
+                g.hold.ask_for_other(now);
+                false
+            }
+        }
+    }
+
+    /// Whether the connection at this byte lets what the reader waits for go first.
+    pub(crate) fn holds(&self, cursor: u64) -> bool {
+        // Asked at every chunk.
+        self.held.load(Ordering::Relaxed) && self.lock().hold.holds(Instant::now(), span_of(cursor))
     }
 
     /// Whether `worker` should leave its work: see [`Self::watch`].
@@ -850,7 +895,16 @@ impl SegmentTable {
     /// Updates speed meters; call periodically.
     pub(crate) fn tick(&self, now: Instant) {
         let mut g = self.lock();
-        for s in g.segs.iter_mut() {
+        g.hold.look(now, self.downloaded());
+        let Inner { segs, hold, .. } = &mut *g;
+        let held = self.held.load(Ordering::Relaxed);
+        for s in segs.iter_mut() {
+            // One that holds back hasn't stopped, and is as fast as before.
+            if held && s.owner.is_some() && hold.holds(now, span_of(s.pos)) {
+                s.meter.rest(s.received, now);
+                s.last_growth = Some((s.received, now));
+                continue;
+            }
             let r = s.meter.update(s.received, now);
             s.peak_rate = s.peak_rate.max(r);
             match s.last_growth {
@@ -984,9 +1038,11 @@ mod proofs {
                 min_split: SPLIT_ALIGN,
                 splittable: true,
                 watched: Watched::default(),
+                hold: Hold::default(),
             }),
             downloaded: AtomicU64::new(downloaded),
             watched_at: AtomicU64::new(u64::MAX),
+            held: AtomicBool::new(false),
             written: Default::default(),
         };
         (table, total, probe)
@@ -1289,6 +1345,59 @@ mod tests {
         let [w] = who_gives_way(&t)[..] else { panic!() };
         t.release(w as usize, w, false);
         assert_eq!(t.acquire_at(w, MIB, true).unwrap().0.cursor, 555 * MIB);
+    }
+
+    #[test]
+    fn who_holds_back_hasnt_stopped() {
+        let t = eight_at_work([MIB; 8]);
+        let begun = Instant::now();
+        let at = |ms: u64| begun + Duration::from_millis(ms);
+        // The line gives the same, however many share it: 8 MiB a second.
+        let run = |from: u64, to: u64, who: &[usize]| {
+            for ms in (from..to).step_by(250) {
+                for w in who.iter().cycle().take(8) {
+                    let (_, pos, _) = t.bounds(*w);
+                    t.advance(*w, *w as u32, pos, MIB / 4);
+                }
+                t.tick(at(ms));
+            }
+        };
+        run(0, 3000, &[0, 1, 2, 3, 4, 5, 6, 7]);
+        assert!(!t.holds(300 * MIB), "nobody waits");
+        // Somebody waits where the first one is; the others say nothing for two seconds.
+        t.held.store(true, Ordering::Relaxed);
+        for from in [3000, 3500, 4000, 4500] {
+            let here = t.bounds(0).1 as f64;
+            t.lock().hold.ask(at(from), (here - 1.0, here + 9e6));
+            run(from, from + 500, &[0]);
+        }
+        let g = t.lock();
+        assert!(g.segs.iter().all(|s| !s.stalled), "{:?}", g.segs);
+        assert!(
+            g.segs.iter().all(|s| s.meter.rate() > MIB / 2),
+            "{:?}",
+            g.segs
+        );
+    }
+
+    #[test]
+    fn whoever_is_on_the_way_is_not_held() {
+        let t = eight_at_work([MIB; 8]);
+        let (_, pos, _) = t.bounds(3);
+        // Fast enough to be there soon, though it is more than half a megabyte away.
+        t.set_rate_for_test(3, 3 * MIB, 3 * MIB);
+        let place = pos + 2 * MIB;
+        t.watch(Some(place), false);
+        assert!(who_gives_way(&t).is_empty());
+        t.lock().hold.set_usual(1e6);
+        assert!(t.waits(Some(place)));
+        assert!(!t.holds(pos) && !t.holds(place) && t.holds(t.bounds(5).1));
+        // Far from it, the one that gives way leaves its work and starts there.
+        t.set_rate_for_test(3, MIB, MIB);
+        t.watch(Some(place + 9 * MIB), false);
+        assert_eq!(who_gives_way(&t).len(), 1);
+        assert!(t.waits(Some(place + 9 * MIB)));
+        assert!(t.holds(pos) && !t.holds(place + 9 * MIB));
     }
 
     #[test]

@@ -78,9 +78,15 @@ An add-on is one `.admaddon` file: a zip with a card (`adm-addon.json`), and eit
 without code (`recipe.json`) or JavaScript (`main.js` and its modules). In ADM it is one more source of
 Discover, `addon:<id>`.
 
-- **The process.** ADM starts itself again as `adm --addon-box` with an empty environment and gives it the
-  code over stdin. On macOS it locks itself before it reads any of it: no files, no network, no other
-  programs. On Windows and Linux there is no such lock yet, so ADM refuses add-ons with code there.
+- **The process.** ADM starts itself again as `adm --addon-box` without its environment and gives it the
+  code over stdin. The process locks itself before it reads any of it: no files, no network, no programs, no
+  other processes. Without its lock it says so and ends (`Stop::NoLock`); it never sees any code.
+- **The lock.** On macOS it is the system's sandbox with everything denied. On Linux it is a filter of system
+  calls (`lock/linux.rs`) that lets through memory, the clock, chance and the two pipes to ADM. A Windows process can't
+  give up its rights, so ADM starts it without any (`start/windows.rs`): in an AppContainer, with a token that is
+  good for nothing, alone in a job, on an empty desktop. `addon-box --try-out` tries every way out it knows, locked and
+  free, and the tests of the crate run it on each system. Where nobody has seen the lock hold, ADM refuses add-ons with
+  code (`can_lock`).
 - **The limits.** 64 MB, 2 seconds of work and 30 seconds in all for one call, 20 requests, 4 at the same
   time. What goes beyond is ended; downloads don't notice. A box that rests for 60 seconds is closed.
 - **The network.** The code asks, ADM fetches (`addons::net`): only `https`, only the sites on the card,
@@ -90,7 +96,8 @@ Discover, `addon:<id>`.
   settings is in its record and goes to the box when it starts; secrets are taken out of its log.
 - **The community's list.** `addons::list` keeps the last good copy of one JSON file: what is offered (its package
   must have the listed SHA-256 and card), what is newer, and what is blocked and stays off. `examples/check_list.rs`
-  checks a list with the same code. There is no address of a list yet (`LIST_URL`).
+  checks a list with the same code, on GitHub at every pull request that changes it. The list is
+  `community/list.json` as it is on `main` (`LIST_URL`).
 - **The files.** Works and files it answers with are read by `addons::works`; programs and scripts are left
   out, and nothing is downloaded before the user presses *Download*.
 
@@ -99,7 +106,17 @@ Discover, `addon:<id>`.
 - **The watched place.** The film window reads the file over an address of `core::play`: 127.0.0.1, 256 random
   bits, one file, good until the window closes. A request for bytes that aren't there waits and tells the engine
   (`DownloadHandle::watch`); one connection leaves its work and starts there, and another comes near it for each
-  second the reader still waits. Without a watcher the engine shares out work exactly as before.
+  second the reader still waits. Meanwhile the connections elsewhere hold back (`hold.rs`), as long as that makes the
+  place come sooner: on a slow line it had only its share before, a sixteenth of the line at worst. Without a watcher
+  the engine shares out work exactly as before.
+- **Films in parts.** `core::play` has a source for each way a film comes. A video's picture and sound are two files at
+  two addresses, the second a slave input for VLC (`files.rs`). A stream gets an HLS list of ADM's own from its
+  segments' lengths, and hands out each segment once it is there (`stream.rs`); `DownloadHandle::watch_stream` puts the
+  segments at the watched time first, in all tracks. A torrent's film is read from its file, as far as its pieces are
+  checked, while a librqbit stream holds the reader's place. What can be watched is noted in the item's request
+  (`watch`), where the windows look for it. The parts stay open when they are put together, so a film goes on.
+- **Stuck.** VLC hears no jump while a read waits. It reads ahead only a little (`vlc.rs`), so that it seldom does. A window that stands and waits asks ADM for a new address instead
+  (`anew`), and ADM ends the old one.
 - **The engine.** `play::engine` takes the newest VLC 3.0 from VideoLAN, checks its SHA-256 and that it is signed by
   VideoLAN's Apple account, and copies only `lib` and `plugins`, with their dates (VLC's list of plugins is only
   good with them). `adm-player --check` then opens what films need once: the system looks into each new library
@@ -108,7 +125,8 @@ Discover, `addon:<id>`.
   there with `disable-library-validation`, which ADM itself doesn't have. Before it opens anything it locks itself
   (`lock.rs`): no writing, no other programs, no network but 127.0.0.1, none of the user's files but subtitles.
   ADM and the window talk in JSON lines over stdin and stdout (`talk.rs`); when stdin ends, it ends.
-- **Its test.** `crates/adm-player/tests/film.rs` drives the real window with a real film; by hand, see there.
+- **Its tests.** `crates/adm-player/tests/film.rs` drives the real window with a real film, and
+  `crates/prism-core/tests/play_real.rs` with downloads of each kind; by hand, see there.
 
 ## 4. Engine design (`prism-engine`)
 

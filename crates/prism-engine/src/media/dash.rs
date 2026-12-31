@@ -4,12 +4,14 @@
 //! Live (`type="dynamic"`), multi-period and DRM-protected manifests are reported as
 //! [`EngineError::Unsupported`] so the application can fall back to another downloader.
 
+use std::time::Duration;
+
 use dash_mpd_core::{AdaptationSet, BaseURL, MPD, Period, Representation, SegmentTemplate};
 use reqwest::header::HeaderMap;
 use url::Url;
 
 use super::limits::{MAX_SEGMENTS, UrlBudget, too_many_segments};
-use super::{MediaPlan, MediaSegment, Track, name_from_manifest};
+use super::{MediaPlan, MediaSegment, StreamSegment, Track, name_from_manifest};
 use crate::error::EngineError;
 use crate::request::{MediaKind, VariantSelection};
 
@@ -143,7 +145,10 @@ fn representation_segments(
     // Every segment URL repeats the base URL and the template's expansion: the budget, not the
     // segment count, is what bounds the memory of a long BaseURL times many segments.
     let mut budget = UrlBudget::default();
-    let mut seg = |u: &str, range: Option<(u64, u64)>| -> Result<MediaSegment, EngineError> {
+    let mut seg = |u: &str,
+                   range: Option<(u64, u64)>,
+                   lasts: Option<Duration>|
+     -> Result<MediaSegment, EngineError> {
         let url = base
             .join(u)
             .map_err(|e| dash_err(format!("bad segment URL {u:?}: {e}")))?;
@@ -152,6 +157,11 @@ fn representation_segments(
             url,
             range,
             key: None,
+            shown: StreamSegment {
+                length: lasts.unwrap_or_default(),
+                init: lasts.is_none(),
+                cut: false,
+            },
         })
     };
     let rid = rep.id.clone().unwrap_or_default();
@@ -175,6 +185,7 @@ fn representation_segments(
         if let Some(init) = init {
             out.push(seg(
                 &fill_template(&init, &rid, start_number, 0, bw)?,
+                None,
                 None,
             )?);
         }
@@ -200,8 +211,10 @@ fn representation_segments(
                     }
                     None => 0,
                 };
+                let lasts = Some(ticks(s.d as f64, timescale));
                 for _ in 0..=repeat {
-                    out.push(seg(&fill_template(&media, &rid, number, time, bw)?, None)?);
+                    let name = fill_template(&media, &rid, number, time, bw)?;
+                    out.push(seg(&name, None, lasts)?);
                     time += s.d;
                     number += 1;
                     if out.len() as u64 > MAX_SEGMENTS {
@@ -224,9 +237,17 @@ fn representation_segments(
             }
             for n in 0..count {
                 let time = (n as f64 * d) as u64;
+                // The last one ends with the film.
+                let whole = ticks(d, timescale);
+                let lasts = period_secs
+                    .and_then(|s| Duration::try_from_secs_f64(s).ok())
+                    .and_then(|s| s.checked_sub(ticks(n as f64 * d, timescale)))
+                    .filter(|left| !left.is_zero())
+                    .map_or(whole, |left| left.min(whole));
                 out.push(seg(
                     &fill_template(&media, &rid, start_number + n, time, bw)?,
                     None,
+                    Some(lasts),
                 )?);
             }
         } else {
@@ -245,17 +266,23 @@ fn representation_segments(
     {
         if let Some(init) = &list.Initialization {
             let url = init.sourceURL.as_deref().unwrap_or("");
-            out.push(seg(url, init.range.as_deref().and_then(parse_byte_range))?);
+            let range = init.range.as_deref().and_then(parse_byte_range);
+            out.push(seg(url, range, None)?);
         }
         // A SegmentList spells out every segment, so the manifest's own size bounds it; the
         // cap keeps it in step with the template cases (GHSA-vp7c-pw62-pcrw).
         if list.segment_urls.len() as u64 > MAX_SEGMENTS {
             return Err(too_many_segments());
         }
+        let lasts = ticks(
+            list.duration.unwrap_or(0) as f64,
+            list.timescale.unwrap_or(1).max(1),
+        );
         for su in &list.segment_urls {
             out.push(seg(
                 su.media.as_deref().unwrap_or(""),
                 su.mediaRange.as_deref().and_then(parse_byte_range),
+                Some(lasts),
             )?);
         }
         if out.is_empty() {
@@ -269,7 +296,22 @@ fn representation_segments(
         url: base,
         range: None,
         key: None,
+        shown: StreamSegment {
+            length: Duration::ZERO,
+            init: false,
+            cut: false,
+        },
     }])
+}
+
+fn ticks(n: f64, timescale: u64) -> Duration {
+    Duration::try_from_secs_f64(n / timescale as f64).unwrap_or_default()
+}
+
+/// The film player reads MP4 segments; VLC has no way for WebM ones.
+fn plays(a: &AdaptationSet, r: &Representation) -> bool {
+    let sort = r.mimeType.as_deref().or(a.mimeType.as_deref());
+    sort.is_some_and(|m| m.to_ascii_lowercase().contains("mp4"))
 }
 
 fn is_protected(a: &AdaptationSet, r: &Representation) -> bool {
@@ -378,6 +420,7 @@ pub(crate) fn plan_from_mpd(
         tracks.push(Track {
             id: r.id.clone().unwrap_or_else(|| "video".into()),
             ext: "mp4",
+            plays: plays(a, r),
             segments: representation_segments(period, a, r, &base, period_secs)?,
         });
     }
@@ -393,6 +436,7 @@ pub(crate) fn plan_from_mpd(
         tracks.push(Track {
             id: r.id.clone().unwrap_or_else(|| "audio".into()),
             ext: "m4a",
+            plays: plays(a, r),
             segments: representation_segments(period, a, r, &base, period_secs)?,
         });
     }

@@ -21,11 +21,21 @@ fn main() {
         return;
     }
     let live = args.iter().any(|a| a == "--ignored");
+    if !live {
+        // Nobody is asked for the community's list. SAFETY: there is no other thread yet.
+        unsafe { std::env::set_var("ADM_ADDON_LIST", "none") };
+    }
     let rt = tokio::runtime::Runtime::new().unwrap();
     rt.block_on(async {
         examples_can_be_read();
         println!("test examples_can_be_read ... ok");
         if live {
+            the_list_is_there().await;
+            println!("test the_list_is_there ... ok");
+        }
+        if !prism_addon_box::lock::can_lock() {
+            println!("the rest is ignored: this system has no lock, so ADM takes no code");
+        } else if live {
             examples_find_works().await;
             println!("test examples_find_works ... ok");
             the_page_of_an_example().await;
@@ -251,6 +261,18 @@ async fn the_page_of_an_example() {
     println!("  cat: {all}, on show {}", shown.len());
     assert!(!shown.is_empty() && shown.len() < all);
     assert!(!core.hub_files(&shown[0]).await.unwrap().files.is_empty());
+}
+
+/// The community's list, from the address ADM has for it.
+async fn the_list_is_there() {
+    let tmp = tempfile::tempdir().unwrap();
+    let list = core_in(tmp.path()).await.addon_list(true).await.unwrap();
+    assert!(list.there && list.wrong.is_empty(), "{}", list.wrong);
+    println!("  {} add-ons on the list", list.addons.len());
+    // The next start has it without asking.
+    let kept = core_in(tmp.path()).await.addon_list_kept();
+    assert_eq!(kept.addons.len(), list.addons.len());
+    assert!(tmp.path().join("data/addons-list.json").exists());
 }
 
 /// `cargo test -p prism-core --test addons -- --ignored`

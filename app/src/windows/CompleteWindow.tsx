@@ -10,7 +10,7 @@ import { archiveNote, extractProblem, isExtractable } from "../lib/archive";
 import { formatBytes, formatDuration, formatSpeed } from "../lib/format";
 import { t } from "../lib/i18n";
 import { fullPath } from "../lib/paths";
-import { canWatch, useHasPlayer, watch } from "../lib/player";
+import { canWatch, useHasPlayer, watchFrom } from "../lib/player";
 import { useApp } from "../lib/store";
 import { mediaPath } from "../lib/tools";
 import { attempt, toast } from "../lib/ui";
@@ -118,7 +118,7 @@ export default function CompleteWindow({ id }: { id: string }) {
           <Icon name="folder-open" size={15} /> {IS_MAC ? t("Show in Finder") : t("Open folder")}
         </button>
         {player && item && canWatch(item) && (
-          <button type="button" className="btn" onClick={() => void watch(id).then((shown) => void (shown && close()))}>
+          <button type="button" className="btn" onClick={(e) => watchFrom(e.currentTarget, item, (shown) => void (shown && close()))}>
             <Icon name="play" size={15} /> {t("Watch")}
           </button>
         )}

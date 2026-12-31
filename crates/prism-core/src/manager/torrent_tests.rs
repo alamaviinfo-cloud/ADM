@@ -412,3 +412,140 @@ async fn a_torrent_whose_names_are_taken_gets_its_own_folder() {
     assert!(!jobs::torrent_flat(&s.core.item(&single).unwrap()));
     s.core.shutdown().await;
 }
+
+/// Watching a film of a torrent while it comes, from a session on this computer that sends it
+/// slowly.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_torrents_film_is_watched_while_it_comes() {
+    use crate::play::PlayStatus;
+    let s = Setup::new().await;
+    let films = [contents(7, 700 * PIECE + 77), contents(9, 60 * PIECE + 5)];
+    let files = [
+        ("a.txt", contents(8, 1000)),
+        ("Show 1.mkv", films[0].clone()),
+        ("Show 2.mkv", films[1].clone()),
+        ("Show 2.srt", contents(4, 90)),
+        ("Extra.mp4", contents(5, 3 * PIECE)),
+    ];
+    let source = torrent("Show", &files);
+    let hash = source.info_hash().unwrap();
+    // Who has it all, and sends 3 MB/s.
+    let theirs = s.dir.path().join("theirs");
+    std::fs::create_dir_all(theirs.join("Show")).unwrap();
+    for (name, data) in &files {
+        std::fs::write(theirs.join("Show").join(name), data).unwrap();
+    }
+    let seeder = TorrentEngine::start_offline_seeder(theirs.clone())
+        .await
+        .unwrap();
+    seeder.set_limits(0, 3_000_000);
+    seeder.add(&source, &theirs, None, false).await.unwrap();
+    let peers = Some(vec![seeder.listen_addr().unwrap()]);
+
+    let id = s.core.add_torrent(
+        source.clone(),
+        "Show".into(),
+        None,
+        Some(vec![0, 1, 2, 3]),
+        Some(s.dl()),
+        None,
+        StartMode::Later,
+    );
+    let id = id.unwrap().id;
+    let mine = s.core.0.torrent.get().unwrap();
+    mine.add_with_peers(&source, &s.dl(), Some(vec![0, 1, 2, 3]), true, peers)
+        .await
+        .unwrap();
+    s.core.with_item(&id, |i| {
+        i.request.as_mut().unwrap()["infoHash"] = serde_json::json!(hash)
+    });
+    s.core.start_items(std::slice::from_ref(&id));
+    s.until("nothing comes", |c| received(c, &id) > 0).await;
+
+    let noted = s.core.item(&id).unwrap().request.unwrap()["watch"]["files"].clone();
+    let names: Vec<_> = noted
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|f| f["name"].clone())
+        .collect();
+    assert_eq!(names, ["Extra.mp4", "Show 1.mkv", "Show 2.mkv"]);
+    let open = async |file| s.core.play_open(&id, file).await;
+    let why = async |file| open(file).await.unwrap_err().to_string();
+    // Two are downloaded: somebody has to say which. One that isn't can't be watched.
+    assert_eq!(why(None).await, crate::play::WHICH);
+    assert_eq!(why(Some(4)).await, crate::play::NOT_YET);
+    let film = open(Some(1)).await.unwrap();
+    assert_eq!(
+        (film.title.as_str(), film.size),
+        ("Show 1", Some(films[0].len() as u64))
+    );
+    assert!(
+        film.seekable && film.url.ends_with("/0/Show%201%2Emkv"),
+        "{}",
+        film.url
+    );
+
+    let http = reqwest::Client::builder().no_proxy().build().unwrap();
+    let get = async |film: &crate::play::Film, from: usize, to: usize| {
+        let r = http
+            .get(&film.url)
+            .header("range", format!("bytes={from}-{}", to - 1));
+        r.send().await.unwrap().bytes().await.unwrap()
+    };
+    // Near the end, long before its turn.
+    let begun = std::time::Instant::now();
+    let at = 600 * PIECE + 123;
+    assert!(get(&film, at, at + 200_000).await == films[0][at..at + 200_000]);
+    let now = s.core.play_state(&film.session).unwrap();
+    assert!(
+        begun.elapsed() < Duration::from_secs(3),
+        "{:?}",
+        begun.elapsed()
+    );
+    assert_eq!(now.status, PlayStatus::Downloading);
+    assert!(
+        now.ranges.iter().any(|r| r.contains(&(at as u64))),
+        "{:?}",
+        now.ranges
+    );
+    assert!(now.ranges.iter().map(|r| r.end - r.start).sum::<u64>() < films[0].len() as u64);
+
+    // Paused, what is there is still read, and the rest is waited for.
+    s.core.pause_items(std::slice::from_ref(&id));
+    s.until("not paused", |c| {
+        c.item(&id).unwrap().status == Status::Paused && !c.0.state.lock().jobs.contains_key(&id)
+    })
+    .await;
+    assert!(get(&film, at, at + 1000).await == films[0][at..at + 1000]);
+    assert_eq!(
+        s.core.play_state(&film.session).unwrap().status,
+        PlayStatus::Paused
+    );
+    s.core.play_close(&film.session);
+    let film = open(Some(1)).await.unwrap();
+    s.core.start_items(std::slice::from_ref(&id));
+    let all = get(&film, 0, films[0].len()).await;
+    assert!(all == films[0], "every byte");
+    s.completed(&id).await;
+    assert_eq!(
+        s.core.play_state(&film.session).unwrap().status,
+        PlayStatus::Done
+    );
+    assert!(!s.managed(&hash));
+    for (name, data) in &files[..4] {
+        assert!(
+            &std::fs::read(s.dl().join("Show").join(name)).unwrap() == data,
+            "{name}"
+        );
+    }
+
+    // Finished: any of its films, each with its own subtitles and place.
+    s.core.play_place(&film.session, 9_000, 100_000).unwrap();
+    let second = open(Some(2)).await.unwrap();
+    assert_eq!((second.at_ms, second.subtitles.len()), (0, 1));
+    assert!(get(&second, 5, 500).await == films[1][5..500]);
+    assert_eq!(open(Some(1)).await.unwrap().at_ms, 9_000);
+    seeder.shutdown().await;
+    s.core.shutdown().await;
+}

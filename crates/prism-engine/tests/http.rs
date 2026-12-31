@@ -597,6 +597,9 @@ async fn pause_and_resume_in_new_engine() {
     state.verify_against_disk().unwrap();
     srv.reset_stats();
     let h2 = engine().start(request(&url, dir.path(), 4), Some(state.clone()), vec![]);
+    // Before the server has said anything it isn't at nothing.
+    assert_eq!(h2.state(), DownloadState::Probing);
+    assert_eq!(h2.snapshot().downloaded, state.downloaded());
     let done = wait(&h2, 120).await.unwrap();
     assert_eq!(done.path, state.final_path);
     assert_eq!(sha256_file(&done.path), expected_sha256(16, size));

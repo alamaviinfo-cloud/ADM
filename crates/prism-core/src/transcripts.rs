@@ -361,7 +361,8 @@ impl Core {
         let f = self.searchable(id)?;
         let path = self.searchable_path(id)?;
         let part = Section::new(start.max(0.0), end.min(f.info.duration.max(start)));
-        if !(part.length() > 0.2) {
+        // Also a place that is no number.
+        if part.length().is_nan() || part.length() <= 0.2 {
             return Err(anyhow!("the part is too short"));
         }
         self.ensure_ffmpeg().await?;

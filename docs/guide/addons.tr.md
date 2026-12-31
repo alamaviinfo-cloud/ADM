@@ -102,7 +102,9 @@ kapalı kalır.
 | Eser, dosya, parça | 200, 500, 500 |
 | `adm.store` | 1 MB |
 
-Eklentiler hiçbir zaman program sunamaz. Kodlu eklentiler Windows ve Linux'ta henüz çalışmaz; kodsuzlar çalışır.
+Eklentiler hiçbir zaman program sunamaz. Kodlu eklentiler Mac'te, Linux'ta ve Windows'ta çalışır. Bunun için sistemin
+kutuyu kilitleyebilmesi gerekir; kilitleyemeyende (ARM işlemcili Windows, sistem çağrılarını süzemeyen Linux
+çekirdeği) ADM onları almaz. Kodsuzlar her yerde çalışır.
 
 ## Yayınlamak
 
@@ -111,5 +113,5 @@ kuranlara yeni sürüm aynı bağlantıdan önerilir; bu yüzden en yeni dosya h
 farklıdır: her sürüm için ayrı bir adres ister (`eklentim-1.0.0.admaddon`), eski dosya da liste yenisini alana kadar
 yerinde kalmalıdır.
 
-ADM'nin kendi gösterdiği listeye girmek için [kurallar](../../community/RULES.md) ve
-[nasıl eklenir](../../community/README.md) (İngilizce).
+ADM [kendi listesini](../../community/list.json) *Eklentiler › Topluluk* altında gösterir, günde en çok bir kez bakar.
+Listeye girmek için [kurallar](../../community/RULES.md) ve [nasıl eklenir](../../community/README.md) (İngilizce).

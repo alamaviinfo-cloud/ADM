@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Checkbox, Select, TextField } from "../components/Controls";
+import { IconButton } from "../components/IconButton";
 import { RecentDirs } from "../components/RecentDirs";
 import { SecondaryDownloadButton } from "../components/SecondaryDownloadButton";
 import { WindowFrame } from "../components/WindowFrame";
@@ -8,6 +9,7 @@ import { api, type TorrentMeta, type TorrentSource } from "../lib/api";
 import { formatBytes } from "../lib/format";
 import { t } from "../lib/i18n";
 import { folderFor } from "../lib/paths";
+import { canWatch, filmsOf, useHasPlayer, watch } from "../lib/player";
 import { categoryForFiles, categoryIcon, displayName, fileVisual } from "../lib/present";
 import { useApp, useCategoriesShown } from "../lib/store";
 import { buildTree, nodeState, type TreeNode } from "../lib/tree";
@@ -35,6 +37,12 @@ export default function TorrentWindow({ source, itemId }: { source?: string; ite
   const [free, setFree] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
   const dirTouched = useRef(false);
+  // One already added: its films can be watched from here, also while they come.
+  const player = useHasPlayer();
+  const films = useApp((s) => {
+    const own = itemId ? s.items[itemId] : undefined;
+    return own && canWatch(own, !!s.missing[own.id], s.progress[own.id]) ? own : undefined;
+  });
 
   useEffect(() => {
     void (async () => {
@@ -128,7 +136,12 @@ export default function TorrentWindow({ source, itemId }: { source?: string; ite
           <Checkbox checked={st === "all"} indeterminate={st === "some"} label={t("Include {name}", { name: node.name })} onChange={() => toggle(node)} />
           <Icon name={folder ? "folder" : fileVisual({ fileName: node.name, kind: "http", category: "" }).icon} size={15} className="text-tertiary" />
           <span className="ellipsis">{node.name}</span>
-          <span className="tnum text-tertiary">{formatBytes(node.size)}</span>
+          <span className="trow__end tnum text-tertiary">
+            {player && itemId && films && !folder && filmsOf(films).some((f) => f.index === node.files[0]) && (
+              <IconButton icon="play" size={14} label={t("Watch")} onClick={() => void watch(itemId, node.files[0])} />
+            )}
+            {formatBytes(node.size)}
+          </span>
         </div>
         {folder && isOpen && node.children.map((c) => row(c, depth + 1))}
       </div>

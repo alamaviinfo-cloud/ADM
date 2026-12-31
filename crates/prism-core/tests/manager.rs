@@ -1774,6 +1774,47 @@ async fn a_hugging_face_model_downloads_into_its_queue() {
     core.shutdown().await;
 }
 
+/// While a server takes its time to answer, a download that goes on was listed with 0 bytes, and
+/// stayed so when it failed then.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_download_that_goes_on_keeps_its_amount_until_the_server_answers() {
+    let server = TestServer::start(ServerConfig::default()).await.unwrap();
+    let tmp = tempfile::tempdir().unwrap();
+    let core = core_in(tmp.path()).await;
+    let items = core
+        .add_items(
+            vec![NewItem {
+                url: server.url("/file/a.bin?size=24M&seed=71&throttle=4M&ttfb_ms=1500"),
+                ..Default::default()
+            }],
+            StartMode::Now,
+        )
+        .unwrap();
+    let id = &items[0].id;
+    let progress = || core.item_details(id).unwrap().progress;
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(30);
+    while progress().is_none_or(|p| p.downloaded < 4 << 20) {
+        assert!(tokio::time::Instant::now() < deadline, "no progress");
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    core.pause_items(std::slice::from_ref(id));
+    // What was listed last, which may be a moment old.
+    let before = wait_paused(&core, id).await.downloaded;
+    assert!(before > 0);
+
+    core.start_items(std::slice::from_ref(id));
+    let begun = tokio::time::Instant::now();
+    while begun.elapsed() < Duration::from_millis(1200) {
+        let now = core.item_details(id).unwrap();
+        assert!(now.item.downloaded >= before, "listed: {:?}", now.item);
+        assert!(now.progress.is_none_or(|p| p.downloaded >= before));
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    core.delete_items(std::slice::from_ref(id), true, false)
+        .await
+        .unwrap();
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn an_expired_link_is_refreshed_and_the_download_resumes_where_it_stopped() {
     let server = TestServer::start(ServerConfig::default()).await.unwrap();

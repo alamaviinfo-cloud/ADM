@@ -3,8 +3,8 @@
 use std::io::{BufRead, BufReader, Read, Write};
 
 use crate::engine::{Limits, Pipe, serve};
-use crate::lock::{can_lock, lock};
-use crate::proto::{FromBox, MAX_LINE, ToBox};
+use crate::lock::lock;
+use crate::proto::{FromBox, MAX_LINE, Stop, ToBox};
 
 /// What ADM starts itself with to become the box.
 pub const FLAG: &str = "--addon-box";
@@ -16,13 +16,15 @@ pub fn main() -> ! {
 
 #[doc(hidden)]
 pub fn run(locked: bool) -> ! {
-    // Without its lock the box never sees any code.
-    if can_lock() && !locked {
-        std::process::exit(1);
-    }
     let from = BufReader::new(std::io::stdin().lock());
     let to = std::io::stdout().lock();
-    serve(Lines { from, to }, Limits::default(), locked);
+    let mut adm = Lines { from, to };
+    // Without its lock the box never sees any code.
+    if !locked {
+        adm.send(FromBox::Failed { stop: Stop::NoLock });
+        std::process::exit(1);
+    }
+    serve(adm, Limits::default(), locked);
     std::process::exit(0)
 }
 

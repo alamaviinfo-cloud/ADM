@@ -125,10 +125,11 @@ env = dict(os.environ, ADM_DATA_DIR=str(DATA))
 if WINDOWS:
     DATA = pathlib.Path(os.environ["APPDATA"]) / "ADM"
     del env["ADM_DATA_DIR"]
-    if DATA.exists():
+    # The installer makes the folder: the browser helper keeps its log there.
+    if (DATA / "prism.db").exists():
         sys.exit(f"FAILED: {DATA} is there already; this is only for a computer without ADM")
 for d in (DATA, DOWNLOADS, work / "home"):
-    d.mkdir()
+    d.mkdir(exist_ok=True)
 if sys.platform == "darwin":
     env["HOME"] = str(work / "home")
 Site.bundle = pathlib.Path(a.bundle).read_bytes()

@@ -29,12 +29,22 @@ struct Window {
     serial: u64,
     to: ChildStdin,
     item: String,
+    /// Which of a torrent's films, by its index.
+    file: Option<usize>,
     session: String,
+    /// Texts and language of the page, for a film opened anew.
+    page: Value,
 }
 
 static WINDOW: Mutex<Option<Window>> = Mutex::new(None);
 /// The film somebody wanted to watch without a player.
-static OFFER: Mutex<Option<String>> = Mutex::new(None);
+static OFFER: Mutex<Option<Wanted>> = Mutex::new(None);
+
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct Wanted {
+    id: String,
+    file: Option<usize>,
+}
 
 /// What the window says (`adm-player`, `talk.rs`).
 #[derive(Debug, PartialEq, Deserialize)]
@@ -45,6 +55,10 @@ enum Said {
         session: String,
         at_ms: u64,
         length_ms: u64,
+    },
+    /// The film can't leave its place: it is wanted at this one.
+    Anew {
+        at_ms: u64,
     },
     Resume,
     Retry,
@@ -104,7 +118,7 @@ pub async fn player_remove(core: State<'_, Core>) -> CmdResult<()> {
 }
 
 #[tauri::command]
-pub fn player_offer_waiting() -> Option<String> {
+pub fn player_offer_waiting() -> Option<Wanted> {
     OFFER.lock().ok()?.take()
 }
 
@@ -114,12 +128,13 @@ pub async fn watch(
     app: AppHandle,
     core: State<'_, Core>,
     id: String,
+    file: Option<usize>,
     page: Value,
 ) -> CmdResult<()> {
     let program = program().ok_or("player-unsupported")?;
     let Some(engine) = core.player_dir() else {
         if let Ok(mut offer) = OFFER.lock() {
-            *offer = Some(id);
+            *offer = Some(Wanted { id, file });
         }
         crate::windows::show_main(&app);
         let _ = app.emit("player-offer", ());
@@ -129,26 +144,20 @@ pub async fn watch(
     // One whose file has gone since (downloaded again, converted) is opened anew below.
     let good = |w: &Window| {
         let state = core.play_state(&w.session);
-        w.item == id && state.is_some_and(|s| s.status != PlayStatus::Gone)
+        w.item == id && w.file == file && state.is_some_and(|s| s.status != PlayStatus::Gone)
     };
     if let Some(w) = window().as_mut().filter(|w| good(w))
         && tell(&mut w.to, &json!("front"))
     {
         return Ok(());
     }
-    let film = core.play_open(&id).await.map_err(err)?;
-    let open = opening(&film, page);
+    let film = core.play_open(&id, file).await.map_err(err)?;
+    let open = opening(&film, page.clone());
     let mut now = window();
     if let Some(w) = now.as_mut()
-        && tell(&mut w.to, &open)
+        && hand_over(&core, w, &film, &open)
     {
-        let old = std::mem::replace(&mut w.session, film.session);
-        w.item = id;
-        let core = core.inner().clone();
-        tauri::async_runtime::spawn(async move {
-            tokio::time::sleep(LINGER).await;
-            core.play_close(&old);
-        });
+        (w.item, w.file, w.page) = (id, file, page);
         return Ok(());
     }
     let started = start(&app, &program, &engine, &open);
@@ -157,11 +166,50 @@ pub async fn watch(
         serial,
         to,
         item: id,
+        file,
         session: film.session,
+        page,
     });
     drop(now);
     keep_told(core.inner().clone(), serial);
     Ok(())
+}
+
+/// Gives the window that is open another film, or the same at another place. Whether it listens.
+fn hand_over(core: &Core, w: &mut Window, film: &Film, open: &Value) -> bool {
+    // VLC leaves a film only once nothing it reads waits any more.
+    core.play_cut(&w.session);
+    if !tell(&mut w.to, open) {
+        return false;
+    }
+    let old = std::mem::replace(&mut w.session, film.session.clone());
+    let core = core.clone();
+    tauri::async_runtime::spawn(async move {
+        tokio::time::sleep(LINGER).await;
+        core.play_close(&old);
+    });
+    true
+}
+
+/// The film of this window again, from another place.
+async fn anew(core: Core, serial: u64, at_ms: u64) {
+    let of = |w: &Window| (w.item.clone(), w.file, w.page.clone());
+    let Some((id, file, page)) = window().as_ref().filter(|w| w.serial == serial).map(of) else {
+        return;
+    };
+    match core.play_open(&id, file).await {
+        Ok(mut film) => {
+            film.at_ms = at_ms;
+            let open = opening(&film, page);
+            let mut now = window();
+            let same = |w: &&mut Window| w.serial == serial && w.item == id && w.file == file;
+            let same = now.as_mut().filter(same);
+            if !same.is_some_and(|w| hand_over(&core, w, &film, &open)) {
+                core.play_close(&film.session);
+            }
+        }
+        Err(e) => tracing::warn!("the film couldn't be opened anew: {e:#}"),
+    }
 }
 
 fn opening(film: &Film, mut page: Value) -> Value {
@@ -170,6 +218,7 @@ fn opening(film: &Film, mut page: Value) -> Value {
     json!({ "open": {
         "session": film.session,
         "url": film.url,
+        "sound": film.sound,
         "title": film.title,
         "atMs": film.at_ms,
         "subtitles": film.subtitles,
@@ -257,6 +306,10 @@ fn hear(app: &AppHandle, serial: u64, said: Said) {
     };
     drop(now);
     match said {
+        Said::Anew { at_ms } => {
+            let core = core.inner().clone();
+            tauri::async_runtime::spawn(anew(core, serial, at_ms));
+        }
         Said::Resume | Said::Retry => core.start_items(&[id]),
         Said::Show => {
             if let Err(e) = crate::commands::reveal(&core, app, &id) {
@@ -308,6 +361,7 @@ mod tests {
         let said = |s: &str| serde_json::from_str::<Said>(s).unwrap();
         assert_eq!(said("\"closed\""), Said::Closed);
         assert_eq!(said("\"resume\""), Said::Resume);
+        assert_eq!(said(r#"{"anew":{"atMs":5}}"#), Said::Anew { at_ms: 5 });
         assert_eq!(
             said(r#"{"place":{"session":"s","atMs":5,"lengthMs":9}}"#),
             Said::Place {

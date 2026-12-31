@@ -81,10 +81,17 @@ const queues: Queue[] = [
 ];
 
 type Seed = [string, string, number | null, Status, number, string, Partial<DownloadItem>?];
+/** What a torrent with several films has; the first three are films. */
+const films: [string, number][] = [
+  ["Big Buck Bunny (2008).mkv", 690 * MB],
+  ["Sintel (2010).mkv", 640 * MB],
+  ["Tears of Steel (2012).mkv", 610 * MB],
+  ["Sintel (2010).srt", 9 * 1024],
+];
 const seeds: Seed[] = [
   ["ubuntu-26.04-desktop-amd64.iso", "https://releases.ubuntu.com/26.04/ubuntu-26.04-desktop-amd64.iso", 6.2 * GB, "downloading", 0.62, "compressed", { connections: 16 }],
   ["Blender-5.1-windows-x64.msi", "https://download.blender.org/release/Blender5.1/blender-5.1.0-windows-x64.msi", 412 * MB, "downloading", 0.31, "programs"],
-  ["Cosmos Laundromat (4K HDR).mkv", "https://www.youtube.com/watch?v=Y-rmzh0PI3c", 3.4 * GB, "downloading", 0.18, "video", { kind: "video", media: { title: "Cosmos Laundromat — First Cycle", quality: "2160p · HDR · AV1", site: "youtube.com", duration: 732 } }],
+  ["Cosmos Laundromat (4K HDR).mkv", "https://www.youtube.com/watch?v=Y-rmzh0PI3c", 3.4 * GB, "downloading", 0.18, "video", { kind: "video", media: { title: "Cosmos Laundromat — First Cycle", quality: "2160p · HDR · AV1", site: "youtube.com", duration: 732 }, request: { watch: { apart: ["v.webm", "a.webm"] } } }],
   ["Interstellar Soundscapes — Full Album.flac", "https://soundcloud.com/a/interstellar", 612 * MB, "processing", 1, "music", { kind: "video", media: { title: "Interstellar Soundscapes", quality: "Audio · FLAC", site: "soundcloud.com" } }],
   ["node-v24.18.0-x64.msi", "https://nodejs.org/dist/v24.18.0/node-v24.18.0-x64.msi", 31.2 * MB, "completed", 1, "programs"],
   ["Q3-financial-report-2026.pdf", "https://cdn.example.com/reports/Q3-2026.pdf", 8.7 * MB, "completed", 1, "documents"],
@@ -104,6 +111,7 @@ const seeds: Seed[] = [
   ["kernel-6.18.tar.xz", "https://cdn.kernel.org/pub/linux/kernel/v6.x/linux-6.18.tar.xz", 148 * MB, "completed", 1, "compressed"],
   ["presentation-keynote.pptx", "https://share.example.com/keynote.pptx", 42 * MB, "completed", 1, "documents"],
   ["mountain-timelapse-8k.mov", "https://videos.example.com/timelapse-8k.mov", 9.8 * GB, "downloading", 0.07, "video", { connections: 32 }],
+  ["Blender open movies", "magnet:?xt=urn:btih:b1e4…", 1.9 * GB, "downloading", 0.36, "video", { kind: "torrent", request: { watch: { files: films.map(([name, size], index) => ({ index, name, size })).slice(0, 3) } } }],
 ];
 
 const items: Record<string, DownloadItem> = {};
@@ -653,8 +661,8 @@ const addons: AddonInfo[] = [
 /** `?player=there|old|wrong|copying|none` (none: a system without one). */
 const playerAs = demoParam("player");
 const player = { supported: playerAs !== "none", installed: playerAs === "there" ? "3.0.24" : playerAs === "old" ? "3.0.21" : null, newest: "3.0.24", bytes: 56_960_605, onDisk: playerAs === "there" || playerAs === "old" ? 93_332_700 : 0, installing: false } as PlayerInfo;
-let playerFilm: string | null = null;
-/** `?community=none` is ADM without a list, `old` one that couldn't be had anew, `blocked` one that was found to be harmful. */
+let playerFilm: { id: string; file: number | null } | null = null;
+/** `?community=none` is ADM without a list, `empty` one with nothing on it, `old` one that couldn't be had anew, `blocked` one that was found to be harmful. */
 const communityAs = demoParam("community");
 if (communityAs === "blocked") addons.push(addon("rates", "Exchange rates", "Somebody", "Finds the day’s rates.", ["rates.example.org"], { on: false, origin: { from: "list" }, blocked: { en: "It sent what was typed to another site." } }));
 const community = {
@@ -664,7 +672,9 @@ const community = {
     ["letters", "Ayşe’s letters", "Ayşe", "Two thousand letters of the 1960s, scanned and read out.", "letters.example.org", ["document", "audio"]],
     ["songs", "Village songs", "Kerem", "Songs recorded in the villages between 1950 and 1980.", "songs.example.org", ["audio"]],
     ["theses", "Theses", "Reading room", "Doctoral theses that their universities give away.", "theses.example.edu", ["document"]],
-  ] as const).map(([id, name, author, about, host, kinds]) => ({ id, name, version: "1.3.0", author, home: `https://${host}`, about: { en: about }, hosts: [host], kinds: [...kinds] })),
+  ] as const)
+    .filter(() => communityAs !== "empty")
+    .map(([id, name, author, about, host, kinds]) => ({ id, name, version: "1.3.0", author, home: `https://${host}`, about: { en: about }, hosts: [host], kinds: [...kinds] })),
 };
 const addonsQuiet = new Set<string>();
 let addonOffered: AddonInfo | null = null;
@@ -975,7 +985,12 @@ const commands: Record<string, (args: Record<string, unknown>) => unknown> = {
       files: files.map(([path, size], index) => ({ index, path, size })),
     };
   },
-  torrent_files: async () => ({ meta: await commands.inspect_torrent({}), selected: [0, 2, 3, 4] }),
+  torrent_files: async ({ id }) => {
+    const meta = (await commands.inspect_torrent({})) as { files: { index: number; path: string; size: number }[] };
+    if (!items[String(id)]?.request?.watch) return { meta, selected: [0, 2, 3, 4] };
+    const files = films.map(([path, size], index) => ({ index, path, size }));
+    return { meta: { ...meta, name: items[String(id)]!.fileName, totalSize: files.reduce((s, f) => s + f.size, 0), files }, selected: [0, 1, 2, 3] };
+  },
   set_torrent_files: () => undefined,
   native_material: () => true,
   media_inspect: async ({ paths }) => {
@@ -1022,9 +1037,9 @@ const commands: Record<string, (args: Record<string, unknown>) => unknown> = {
     playerFilm = null;
     return film;
   },
-  watch: ({ id }) => {
+  watch: ({ id, file }) => {
     if (player.installed) return void window.open("/player.html", "film");
-    playerFilm = String(id);
+    playerFilm = { id: String(id), file: (file as number | null) ?? null };
     emitApp("player-offer", null);
     throw "player-missing";
   },

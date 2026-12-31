@@ -104,7 +104,9 @@ the new `state`. The table of the parts is in [Discover and its sources](discove
 | Works, files, parts | 200, 500, 500 |
 | `adm.store` | 1 MB |
 
-Programs are never offered by an add-on. Add-ons with code don't run on Windows and Linux yet; those without code do.
+Programs are never offered by an add-on. Add-ons with code run on a Mac, on Linux and on Windows. They need a system
+that can lock their box; where it can't (Windows on ARM, a Linux kernel without filters for system calls), ADM doesn't
+take them. Those without code work everywhere.
 
 ## Publishing
 
@@ -113,5 +115,5 @@ installed it from a link are offered newer versions from the same link, so give 
 The list is different: it needs an address of its own for every version (`my-addon-1.0.0.admaddon`), and the older
 file has to stay there until the list has the new one.
 
-To get on the list ADM shows itself, see [the rules](../../community/RULES.md) and
-[how to add yours](../../community/README.md).
+ADM shows [its own list](../../community/list.json) under *Add-ons › Community* and asks for it once a day at most. To
+get on it, see [the rules](../../community/RULES.md) and [how to add yours](../../community/README.md).

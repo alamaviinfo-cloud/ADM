@@ -83,6 +83,8 @@ pub enum Stop {
     Slow,
     /// It used too much memory.
     Memory,
+    /// The system didn't lock the box, so it was given no code.
+    NoLock,
     /// The box itself is gone.
     Gone,
 }

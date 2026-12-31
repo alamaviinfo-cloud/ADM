@@ -1295,7 +1295,7 @@ fn side_effects(
         CoreEvent::ShowMain => windows::show_main(app),
         CoreEvent::AddonLink { url } => addons::show_link(app, url),
         CoreEvent::Reveal { id } => {
-            if let Err(e) = commands::reveal(&core, app, id) {
+            if let Err(e) = commands::reveal(core, app, id) {
                 tracing::warn!("show in folder: {e}");
             }
         }

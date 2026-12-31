@@ -13,12 +13,16 @@ yaklaşık bir dakika sürer. Motor ADM'nin kendi klasörüne konur: *Uygulamala
 
 ## İzlemek
 
-*İzle*; indirmenin sağ tık menüsünde, ayrıntılarında ve bitince çıkan karttadır.
+*İzle*; indirmenin sağ tık menüsünde, ayrıntılarında ve bitince çıkan karttadır. Tek dosyalarda, görüntüsü ve sesi
+ayrı inen videolarda (YouTube gibi), yayın akışlarında (HLS, DASH) ve torrentlerde vardır. İçinde birden çok film olan
+torrent hangisini istediğini sorar; *Dosya seç…* penceresinde de her filmin yanında düğmesi vardır.
 
-- Çizginin dolu yerleri inmiş yerlerdir. İstediğin yere atla: ADM önce orayı indirir.
+- Çizginin dolu yerleri, görüntüsü ve sesi inmiş yerlerdir. İstediğin yere atla: ADM önce orayı indirir.
 - İndirme filmden yavaşsa pencere, kesilmeden izlemek için ne kadar bekleyeceğini söyler.
 - İndirme duraklatılır ya da hata verirse inmiş kısım izlenir; *Sürdür* ya da *Yeniden dene* pencerededir.
 - Altyazı filmin içindeki, yanındaki aynı adlı dosya (`Film.srt`, `Film.tr.srt`) ya da senin seçtiğin dosya olabilir.
+- Sen izlerken indirme biterse film sürer. Sonunda birleştirilen video ve yayınların parçaları, pencereyi kapatana
+  kadar biten dosyanın yanında yer kaplar.
 - Bir dahaki sefere kaldığın yerden açılır. Son 200 film hatırlanır.
 
 | Tuş | |
@@ -33,7 +37,15 @@ yaklaşık bir dakika sürer. Motor ADM'nin kendi klasörüne konur: *Uygulamala
 
 ## Henüz izlenemeyenler
 
-- Görüntüsü ve sesi ayrı inen videolar (YouTube gibi), yayınlar ve torrentler: bitince izlenir.
+Bunlarda *İzle* bitince çıkar, çünkü daha önce düzgün gösterilecek bir şeyleri yoktur:
+
+- Bütünüyle yt-dlp'nin indirdiği videolar: canlı yayınlar, yalnız akış veren siteler ve *SponsorBlock › Kaldır*. Sesleri
+  bütün görüntüden sonra gelir.
+- Uzun bir videodan kesilen bölüm.
+- WebM'li ya da tek parça DASH yayınları.
+
+Ayrıca:
+
 - Bazı siteler dosyayı yalnız başından yollar. O zaman inmiş kısımda gezebilirsin.
 - Kopya korumalı (DRM) filmler açılmaz.
 

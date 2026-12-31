@@ -625,3 +625,142 @@ async fn hls_with_separate_sound_gets_an_ffmpeg() {
         assert!(streams.contains(&"audio".to_string()), "{streams:?}");
     }
 }
+
+/// A stream with a sound of its own, both slow enough to be watched: 40 segments of 2 s.
+fn watched_fixture() -> HlsFixture {
+    let mut fixture = HlsFixture::synthetic(1, 40, 60_000, 77);
+    fixture.audio = Some(
+        (0..40)
+            .map(|i| Bytes::from(vec![i as u8; 5_000 + i]))
+            .collect(),
+    );
+    fixture
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn without_a_viewer_segments_come_in_the_streams_order() {
+    let fixture = watched_fixture();
+    let config = ServerConfig {
+        hls: Some(fixture),
+        ..Default::default()
+    };
+    let srv = server(config).await;
+    let dir = tempfile::tempdir().unwrap();
+    let mut req = media_request(&srv.url("/hls/master.m3u8"), dir.path(), false);
+    req.connections = 1;
+    wait(&engine().start_media(req, None, vec![]), 60)
+        .await
+        .unwrap();
+    let asked: Vec<String> = srv
+        .stats()
+        .requests
+        .iter()
+        .filter(|r| r.uri.contains("/seg"))
+        .map(|r| r.uri.clone())
+        .collect();
+    let picture = (0..40).map(|i| format!("/hls/v0/seg{i}.ts"));
+    let sound = (0..40).map(|i| format!("/hls/audio/seg{i}.aac"));
+    assert_eq!(asked, picture.chain(sound).collect::<Vec<_>>());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn the_watched_segment_comes_first_and_the_file_stays_right() {
+    let fixture = watched_fixture();
+    let config = ServerConfig {
+        hls: Some(fixture.clone()),
+        ..Default::default()
+    };
+    let srv = server(config).await;
+    let dir = tempfile::tempdir().unwrap();
+    let mut req = media_request(&srv.url("/hls/master.m3u8"), dir.path(), false);
+    // 2.6 MB in 10 s.
+    req.speed_limit = 256 * 1024;
+    let h = engine().start_media(req, None, vec![]);
+    let begun = std::time::Instant::now();
+    let files = loop {
+        assert!(begun.elapsed() < Duration::from_secs(10));
+        match h.stream_files() {
+            Some(f) => break f,
+            None => tokio::time::sleep(Duration::from_millis(10)).await,
+        }
+    };
+    assert_eq!(files.tracks().len(), 2);
+    assert_eq!(files.tracks()[0].times()[40], Duration::from_secs(80));
+    tokio::time::sleep(Duration::from_millis(700)).await;
+    // All four connections are busy at the beginning; the sound's turn would come at the end.
+    let mut changed = h.stream_changed().unwrap();
+    for at in [30, 12, 36, 3] {
+        let asked = std::time::Instant::now();
+        h.watch_stream(Some((0, at)));
+        while files.read(0, at).unwrap().is_none() || files.read(1, at).unwrap().is_none() {
+            assert!(asked.elapsed() < Duration::from_secs(4), "{at} is late");
+            let _ = tokio::time::timeout(Duration::from_millis(100), changed.changed()).await;
+        }
+        assert_eq!(
+            files.read(0, at).unwrap().unwrap(),
+            fixture.variants[0].segments[at]
+        );
+        assert_eq!(
+            files.read(1, at).unwrap().unwrap(),
+            vec![at as u8; 5_000 + at]
+        );
+    }
+    let there = files.there();
+    assert!(there[0].iter().filter(|t| **t).count() < 30, "{there:?}");
+    // Back and forth, as somebody would who looks for a place.
+    for i in 0..60usize {
+        h.watch_stream(Some((i % 2, i * 17 % 40)));
+        tokio::time::sleep(Duration::from_millis(15)).await;
+    }
+    h.set_speed_limit(0);
+    let done = wait(&h, 60).await.unwrap();
+    assert_eq!(
+        sha256_file(&done.path),
+        sha256(&fixture.expected_variant_bytes(0))
+    );
+    assert_eq!(
+        std::fs::read(&done.extra_files[0]).unwrap(),
+        fixture.expected_audio_bytes()
+    );
+    assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 2);
+    // Whoever watches reads on; when they leave, nothing is kept.
+    if cfg!(unix) {
+        assert_eq!(
+            files.read(0, 7).unwrap().unwrap(),
+            fixture.variants[0].segments[7]
+        );
+        assert_eq!(files.read(1, 39).unwrap().unwrap().len(), 5_039);
+    }
+    files.leave();
+    assert!(files.read(0, 7).unwrap().is_none());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_dash_stream_says_how_long_its_segments_last() {
+    for timeline in [false, true] {
+        let mut fixture = DashFixture::synthetic(1, 6, 200_000, 4);
+        fixture.timeline = timeline;
+        let config = ServerConfig {
+            dash: Some(fixture),
+            ..Default::default()
+        };
+        let srv = server(config).await;
+        let dir = tempfile::tempdir().unwrap();
+        let mut req = media_request(&srv.url("/dash/manifest.mpd"), dir.path(), false);
+        req.speed_limit = 400_000;
+        let h = engine().start_media(req, None, vec![]);
+        while h.stream_changed().is_none() {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        let files = h.stream_files().expect("MP4 segments can be followed");
+        let track = &files.tracks()[1];
+        assert!(track.segments[0].init && !track.segments[1].init);
+        assert_eq!(
+            track.times()[7],
+            Duration::from_secs(12),
+            "timeline {timeline}"
+        );
+        h.cancel(true);
+        let _ = wait(&h, 10).await;
+    }
+}

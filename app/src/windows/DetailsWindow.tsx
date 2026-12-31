@@ -12,7 +12,7 @@ import { t, tr } from "../lib/i18n";
 import { canPause, connectionsUnknown, formatPct, progressOf, statusView, toggledSpeedLimit, wantsBrowser } from "../lib/present";
 import { useApp } from "../lib/store";
 import { openUrl } from "../lib/links";
-import { canWatch, useHasPlayer, watch } from "../lib/player";
+import { canWatch, useHasPlayer, watchFrom } from "../lib/player";
 import { attempt } from "../lib/ui";
 import { formatRange, ltr } from "../lib/videoPart";
 import { copyText, win } from "../lib/win";
@@ -266,7 +266,7 @@ export default function DetailsWindow({ id, simple }: { id: string; simple?: boo
           </button>
         )}
         {player && item && canWatch(item, false, progress) && (
-          <button type="button" className="btn" onClick={() => void watch(id)}>
+          <button type="button" className="btn" onClick={(e) => watchFrom(e.currentTarget, item)}>
             <Icon name="play" size={15} /> {t("Watch")}
           </button>
         )}
