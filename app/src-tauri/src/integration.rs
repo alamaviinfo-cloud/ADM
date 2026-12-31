@@ -95,7 +95,10 @@ pub fn extension_dir(app: &AppHandle) -> Option<PathBuf> {
     if res.exists() {
         return Some(res);
     }
-    // Development checkout.
+    if !cfg!(debug_assertions) {
+        return None;
+    }
+    // Development checkout. A program for others doesn't remember where it was made.
     let dev = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../extension/build");
     dev.exists().then(|| dev.canonicalize().unwrap_or(dev))
 }

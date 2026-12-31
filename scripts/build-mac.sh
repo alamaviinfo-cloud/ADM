@@ -15,6 +15,11 @@ kind=release; flag=
 config=${ADM_CONFIG:-}; [ -n "$config" ] || config='{}'
 if [ "${ADM_DEBUG:-}" = 1 ]; then kind=debug; flag=--debug; fi
 
+# Programs remember where their code was when they were made, and with that who made them. That is
+# nobody's business: the folders of this computer are called /build in them (the last name that fits counts).
+export RUSTFLAGS="${RUSTFLAGS:-} --remap-path-prefix=$HOME=/build --remap-path-prefix=$root=/build/target --remap-path-prefix=$PWD=/build/adm"
+export CFLAGS="${CFLAGS:-} -ffile-prefix-map=$HOME=/build" CXXFLAGS="${CXXFLAGS:-} -ffile-prefix-map=$HOME=/build"
+
 [ -d app/node_modules ] || npm ci --prefix app
 [ -d extension/node_modules ] || npm ci --prefix extension
 [ -n "${ADM_KEEP_EXTENSION:-}" ] || npm run build --prefix extension
@@ -26,9 +31,11 @@ app=$(ls -d "$root/$target/$kind/bundle/macos/"*.app)
 [ "$(echo "$app" | wc -l)" -eq 1 ] || { echo "more than one app in $root/$target/$kind/bundle/macos" >&2; exit 1; }
 version=$(/usr/libexec/PlistBuddy -c "Print CFBundleShortVersionString" "$app/Contents/Info.plist")
 codesign --verify --deep --strict "$app"
+who=$(id -un)
+if [ -z "${ADM_DEBUG:-}${GITHUB_ACTIONS:-}" ] && grep -rlaF "/$who/" "$app"; then echo "these hold the name of who built them" >&2; exit 1; fi
 
 # The Mac's own extra files (._*) would end up inside the app.
-COPYFILE_DISABLE=1 tar --no-xattrs --no-mac-metadata -czf "$out/ADM_${version}_$name.app.tar.gz" -C "$(dirname "$app")" "$(basename "$app")"
+COPYFILE_DISABLE=1 tar --no-xattrs --no-mac-metadata --uid 0 --gid 0 --uname root --gname wheel -czf "$out/ADM_${version}_$name.app.tar.gz" -C "$(dirname "$app")" "$(basename "$app")"
 
 stage=$(mktemp -d)/ADM
 mkdir -p "$stage/Browser Extension"
