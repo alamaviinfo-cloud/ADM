@@ -125,8 +125,8 @@
   },
   "plugins": {
     "updater": {
-      "pubkey": "",
-      "endpoints": [],
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDYyQjUwRjgyQzUzQTg5Q0IKUldUTGlUckZnZysxWXJLTTU0LzhZRWpvUVdBNS9NUmVEWG81V3BWaDMvU2Zsbjc5NUppUTQ0TnMK",
+      "endpoints": ["https://github.com/alamaviinfo-cloud/ADM/releases/latest/download/latest.json"],
       "requireSignedVersion": true,
       "windows": {
         "installMode": "passive"
